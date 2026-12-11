@@ -780,9 +780,6 @@ local function Build()
 		tg:SetPoint("BOTTOMLEFT", x, PAD - 2)
 		x = x + tg:GetWidth() + 22
 	end
-	local site = Text(win, 11, "muted", "RIGHT")
-	site:SetPoint("BOTTOMRIGHT", -PAD, PAD + 2)
-	site:SetText("More on the Forever raid guides website: diagrams, loot browser and progress")
 end
 
 function ns.Show()

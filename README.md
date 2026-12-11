@@ -14,16 +14,6 @@ Open it with `/prg` (or `/raidguide`) or the minimap button. `/prg <boss>` opens
 
 ## Where the guides come from
 
-The text, diagrams and loot are built from the Forever raid guides website (Warcraft Logs, Wowhead and player write-ups), so the addon gets a new version when the guides change. Bosses nobody has killed yet are marked "sealed" and their guides come from game files.
+The tactics, timings and loot come from Warcraft Logs, Wowhead and player write-ups, and get updated as more kills come in. Bosses nobody has killed yet are marked "sealed" and their guides come from game files.
 
-## Building it
-
-`Data.lua` and `Media/` are generated; don't edit them by hand. From the website's folder:
-
-```
-node tools/build_addon.mjs      # Data.lua + the pages to draw
-python tools/render_addon.py    # Media/ (draws the changed pages with Edge)
-python -I tools/test_addon.py   # runs the addon against a stub of the game's API
-```
-
-Push a `vX.Y.Z` tag to release it to GitHub and CurseForge.
+`Data.lua` and `Media/` are generated; don't edit them by hand. Push a `vX.Y.Z` tag to release it to GitHub and CurseForge.

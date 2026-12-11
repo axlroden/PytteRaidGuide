@@ -1,5 +1,5 @@
--- Pytte Raid Guide: the one-minute boss guides from the Forever raid guides website, in the game.
--- Data.lua is generated from the website (forever-raids/tools/build_addon.mjs).
+-- Pytte Raid Guide: one-minute boss guides for the WoW Forever raids.
+-- Data.lua and Media/ are generated; don't edit them by hand.
 local ADDON, ns = ...
 
 local DEFAULTS = { raid = "hyjal", boss = "bandalar", tab = "fight", spec = false, names = true, minimap = { hide = false },
