@@ -244,7 +244,7 @@ local sideButtons, raidButtons, tabButtons, stageButtons, markers = {}, {}, {}, 
 local panes = {}
 local diagram, scene, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
 local kind = "All"
-local playing, step, anim = false, 1, nil
+local step, anim = 1, nil
 
 local function Pane(name)
 	local f = CreateFrame("Frame", nil, win)
@@ -549,7 +549,6 @@ local function Build()
 	win:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 	win:SetScript("OnShow", function() ns.Refresh() end)
-	win:SetScript("OnHide", function() playing = false end)
 	tinsert(UISpecialFrames, "PytteRaidGuideFrame")   -- Esc closes it
 
 	Fill(win, "bg", 0.97):SetAllPoints()
@@ -606,15 +605,9 @@ local function Build()
 	-- Fight: stages and diagram on the left, the guide on the right
 	local fight = Pane("fight")
 	for i = 1, 4 do
-		local btn = Button(fight, "", 80, function() playing = false; ShowStage(i) end)
+		local btn = Button(fight, "", 80, function() ShowStage(i) end)
 		stageButtons[i] = btn
 	end
-	local play = Button(fight, "Play", 60, function(self)
-		playing = not playing
-		self.text:SetText(playing and "Pause" or "Play")
-		self.t = 0
-	end)
-	play:SetPoint("TOPLEFT", DIAG_W - 60, 0)
 	diagram = CreateFrame("Frame", nil, fight)
 	diagram:SetSize(DIAG_W, DIAG_H)
 	diagram:SetPoint("TOPLEFT", 0, -32)
@@ -634,10 +627,6 @@ local function Build()
 				if p >= 1 then m.x, m.y = mv[4], mv[5] end
 			end
 			if p >= 1 then anim = nil end
-		end
-		if playing then
-			play.t = (play.t or 0) + elapsed
-			if play.t > 4 then play.t = 0; ShowStage(step + 1) end
 		end
 	end)
 	local capFrame = CreateFrame("Frame", nil, fight)
