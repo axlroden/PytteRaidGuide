@@ -3,7 +3,7 @@
 local ADDON, ns = ...
 
 local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
-local W, H, PAD, HEADER, SIDE = 1060, 680, 14, 46, 214
+local W, H, PAD, HEADER, SIDE = 1060, 720, 14, 46, 214
 local MAIN_X = PAD + SIDE + 16
 local MAIN_W = W - MAIN_X - PAD
 local DIAG_W, DIAG_H = 480, 360            -- the 400x300 drawings, scaled 1.2
@@ -256,6 +256,74 @@ end
 
 local function MarkerSize(raid) return raid == "onyxia" and 11 or raid == "hyjal" and 14 or 17 end
 
+-------------------------------------------------------------------------------
+--  The leader's plan: click a marker to put someone on it
+-------------------------------------------------------------------------------
+local NAME_POPUP = "PYTTERAIDGUIDE_NAME"
+StaticPopupDialogs[NAME_POPUP] = {
+	text = "Who stands on %s?",
+	button1 = ACCEPT,
+	button2 = CANCEL,
+	hasEditBox = true,
+	maxLetters = 48,
+	OnAccept = function(self, data)
+		local box = self.GetEditBox and self:GetEditBox() or self.editBox
+		local name = strtrim(box:GetText() or ""):gsub("[~;=]", "")
+		if name ~= "" then ns.Assign(data.boss, data.slot, name) end
+	end,
+	EditBoxOnEnterPressed = function(box)
+		local popup = box:GetParent()
+		StaticPopupDialogs[NAME_POPUP].OnAccept(popup, popup.data)
+		popup:Hide()
+	end,
+	EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+local GROUP_LABEL = { t = "Tanks", h = "Healers", m = "Melee", r = "Ranged" }
+
+local function MarkerMenu(m)
+	local b, slot = ns.Boss(), m.g .. m.n
+	local label = ns.ROLE[m.g] .. " " .. m.n
+	MenuUtil.CreateContextMenu(m, function(_, root)
+		local plan = ns.PlanFor(b.id) or {}
+		local function Pick(parent, name)
+			parent:CreateRadio(name, function() return plan[slot] == name end, function() ns.Assign(b.id, slot, name) end)
+		end
+		root:CreateTitle(label)
+		local inGroup = {}
+		for _, grp in ipairs(ns.RosterGroups()) do
+			if #grp[2] > 0 then
+				root:CreateTitle(grp[1])
+				for _, name in ipairs(grp[2]) do inGroup[name] = true; Pick(root, name) end
+			end
+		end
+		-- people from earlier raids, for planning before they join
+		local recent, cutoff = {}, time() - 30 * 86400
+		for name, info in pairs(ns.db.seen) do
+			if not inGroup[name] and info.t > cutoff then
+				recent[info.g] = recent[info.g] or {}
+				table.insert(recent[info.g], name)
+			end
+		end
+		if next(recent) then
+			local sub = root:CreateButton("People you've raided with")
+			for _, g in ipairs({ "t", "h", "m", "r" }) do
+				if recent[g] then
+					table.sort(recent[g])
+					sub:CreateTitle(GROUP_LABEL[g])
+					for i = 1, math.min(20, #recent[g]) do Pick(sub, recent[g][i]) end
+				end
+			end
+		end
+		root:CreateDivider()
+		root:CreateButton("Type a name...", function() StaticPopup_Show(NAME_POPUP, label, nil, { boss = b.id, slot = slot }) end)
+		if plan[slot] then root:CreateButton("Clear " .. label, function() ns.Assign(b.id, slot, nil) end) end
+	end)
+end
+
 local function Marker(i)
 	local m = markers[i]
 	if m then return m end
@@ -265,6 +333,17 @@ local function Marker(i)
 	m.name = Text(m, 10, "fg", "CENTER")
 	m.name:SetPoint("TOP", m, "BOTTOM", 0, -1)
 	m.name:SetShadowOffset(1, -1)
+	m:EnableMouse(true)
+	m:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(ns.ROLE[self.g] .. " " .. self.n)
+		local name = ns.NameFor(self.g, self.n)
+		if name then GameTooltip:AddLine(name, 1, 1, 1) end
+		if ns.CanPlan() then GameTooltip:AddLine("Click to choose who stands here", 0.55, 0.94, 0.74) end
+		GameTooltip:Show()
+	end)
+	m:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	m:SetScript("OnMouseUp", function(self) if ns.CanPlan() then MarkerMenu(self) end end)
 	markers[i] = m
 	return m
 end
@@ -298,10 +377,35 @@ local function ShowStage(i, instant)
 	anim = #moves > 0 and { moves = moves, t = 0 } or nil
 end
 
+local planText, planButtons = nil, {}
+
+-- Marker names, and the line under the diagram that says whose plan it is.
 function ns.RefreshNames()
 	for _, m in ipairs(markers) do
 		if m:IsShown() and m.g then m.name:SetText(ns.NameFor(m.g, m.n) or "") end
 	end
+	if not planText then return end
+	local b = ns.Boss()
+	local plan, from = ns.PlanFor(b.id)
+	local can, grouped = ns.CanPlan(), IsInGroup()
+	local t
+	if not ns.db.names then
+		t = "Names on the markers are off."
+	elseif plan then
+		t = (from == UnitName("player")) and (grouped and "Your plan; the group sees it." or "Your plan; it goes to the group when you lead one.")
+			or ("|cff8cf0bd" .. Ambiguate(from, "short") .. "'s plan.|r")
+	else
+		t = grouped and "No plan yet: names come from group roles." or "No plan yet."
+	end
+	if can then
+		t = t .. " Click a marker to put someone on it."
+		if grouped then
+			local n, total = ns.AddonUsers()
+			t = t .. "  " .. n .. " of " .. total .. " have the addon."
+		end
+	end
+	planText:SetText(t)
+	for _, btn in ipairs(planButtons) do btn:SetShown(can and (not btn.grouped or grouped)) end
 end
 
 local function Line(head, body, hex)
@@ -425,6 +529,7 @@ function ns.Refresh()
 	end
 	if win.boss ~= b.id then win.boss = b.id; kind = "All"; ShowStage(1, true) end
 	FillGuide(b)
+	ns.RefreshNames()
 	FillLoot(b)
 	FillTier()
 	ShowTab(ns.db.tab or "fight")
@@ -544,6 +649,22 @@ local function Build()
 	local legend = Text(fight, 11, "muted")
 	legend:SetPoint("TOPLEFT", capFrame, "BOTTOMLEFT", 0, -4)
 	legend:SetText("|cff69b1ffSquare|r tank   |cff74e39cCross|r healer   |cffffb25cTriangle|r melee   |cffffe58cDot|r ranged   |cffd3a0ffDiamond|r add   |cffff7466Red|r danger")
+	planText = Text(fight, 12, "fg")
+	planText:SetPoint("TOPLEFT", legend, "BOTTOMLEFT", 0, -8)
+	planText:SetWidth(DIAG_W)
+	local px = 0
+	for _, def in ipairs({
+		{ "Fill from roles", function() ns.FillFromRoles(ns.Boss().id) end },
+		{ "Clear plan", function() ns.ClearPlan(ns.Boss().id) end },
+		{ "Send now", function() ns.SendAllPlans() end, true },
+	}) do
+		local btn = Button(fight, def[1], 10, def[2], 22)
+		btn:SetWidth(btn.text:GetStringWidth() + 20)
+		btn:SetPoint("TOPLEFT", legend, "BOTTOMLEFT", px, -40)
+		btn.grouped = def[3]
+		px = px + btn:GetWidth() + 6
+		planButtons[#planButtons + 1] = btn
+	end
 	guide = Scroller(fight, MAIN_W - DIAG_W - 20, H - HEADER - 104 - PAD - 30)
 	guide:SetPoint("TOPLEFT", DIAG_W + 20, 0)
 	guideText = Text(guide.child, 13, "fg")
@@ -604,7 +725,6 @@ local function Build()
 	local x = PAD
 	for _, t in ipairs({
 		{ "Raid names on the markers", function() return ns.db.names end, function(on) ns.db.names = on; ns.RefreshNames() end },
-		{ "Open when a boss is pulled", function() return ns.db.autoOpen end, function(on) ns.db.autoOpen = on end },
 		{ "Minimap button", function() return not ns.db.minimap.hide end, function(on) if ns.ShowMinimap then ns.ShowMinimap(on) end end },
 	}) do
 		local tg = Toggle(win, t[1], t[2], t[3])

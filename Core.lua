@@ -2,7 +2,8 @@
 -- Data.lua is generated from the website (forever-raids/tools/build_addon.mjs).
 local ADDON, ns = ...
 
-local DEFAULTS = { raid = "hyjal", boss = "bandalar", tab = "fight", spec = false, names = true, autoOpen = false, minimap = { hide = false } }
+local DEFAULTS = { raid = "hyjal", boss = "bandalar", tab = "fight", spec = false, names = true, minimap = { hide = false },
+	plans = {}, planVer = {}, received = {}, seen = {} }
 local INSTANCE_RAID = { ["Hyjal Summit"] = "hyjal", ["The Barrow Deeps"] = "barrow", ["Barrow Deeps"] = "barrow", ["Onyxia's Lair"] = "onyxia" }
 local issecret = issecretvalue or function() return false end
 
@@ -62,7 +63,9 @@ local function Add(unit)
 	if issecret(name) or issecret(role) or issecret(class) or not name then return end
 	local g = role == "TANK" and "t" or role == "HEALER" and "h" or (MELEE[class] and "m" or "r")
 	local list = roster[g]
-	list[#list + 1] = Ambiguate(name, "short")
+	name = Ambiguate(name, "short")
+	list[#list + 1] = name
+	if IsInGroup() then ns.db.seen[name] = { g = g, t = time() } end   -- for planning before people join
 end
 
 function ns.UpdateRoster()
@@ -76,10 +79,37 @@ function ns.UpdateRoster()
 	if ns.RefreshNames then ns.RefreshNames() end
 end
 
--- The name on marker g (t, h, m or r) number i, or nil.
+-- The group by role, for the leader's pick list.
+function ns.RosterGroups()
+	return { { "Tanks", roster.t }, { "Healers", roster.h }, { "Melee", roster.m }, { "Ranged", roster.r } }
+end
+
+-- Every marker a boss's diagrams use, as slot keys like "t1", in role order.
+local ORDER = { t = 1, h = 2, m = 3, r = 4 }
+function ns.Slots(boss)
+	local seen, list = {}, {}
+	for _, sc in ipairs(boss.scenes) do
+		for _, t in ipairs(sc.tok) do
+			local key = t[1] .. t[2]
+			if ORDER[t[1]] and not seen[key] then seen[key] = true; list[#list + 1] = { g = t[1], n = t[2], key = key } end
+		end
+	end
+	table.sort(list, function(a, b) return ORDER[a.g] * 100 + a.n < ORDER[b.g] * 100 + b.n end)
+	return list
+end
+
+-- The name the group's roles would put on marker g number i.
+function ns.AutoName(g, i) return roster[g] and roster[g][i] end
+
+-- The name on marker g (t, h, m or r) number i, or nil. A leader's plan wins; without one, group roles fill in.
 function ns.NameFor(g, i)
 	if not ns.db.names then return nil end
-	return roster[g] and roster[g][i]
+	local plan = ns.PlanFor and ns.PlanFor(ns.Boss().id)
+	if plan then
+		local name = plan[g .. i]
+		return name and Ambiguate(name, "short")
+	end
+	return ns.AutoName(g, i)
 end
 
 -------------------------------------------------------------------------------
@@ -109,6 +139,7 @@ events:SetScript("OnEvent", function(self, event, ...)
 		for k, v in pairs(DEFAULTS) do
 			if ns.db[k] == nil then ns.db[k] = type(v) == "table" and CopyTable(v) or v end
 		end
+		ns.db.autoOpen = nil   -- setting removed in 1.0.0
 		if not ns.byId[ns.db.boss] then ns.db.boss = DEFAULTS.boss end
 		self:UnregisterEvent("ADDON_LOADED")
 		self:RegisterEvent("PLAYER_LOGIN")
@@ -123,8 +154,7 @@ events:SetScript("OnEvent", function(self, event, ...)
 		local id, name = ...
 		local b = (not issecret(id) and ns.byEncounter[id]) or (type(name) == "string" and not issecret(name) and ns.byName[name:lower()])
 		if b then
-			ns.Select(b.id, "fight")
-			if ns.db.autoOpen and ns.Show then ns.Show() end
+			ns.Select(b.id, "fight")   -- only picks the boss; never pops the window open mid-pull
 		end
 	elseif event == "ZONE_CHANGED_NEW_AREA" then
 		local zone = GetInstanceInfo()

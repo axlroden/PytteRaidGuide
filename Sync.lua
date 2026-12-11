@@ -1,0 +1,255 @@
+-- Pytte Raid Guide: the raid leader's plan (who stands on which diagram marker), shared with the group.
+--
+-- The leader or an assistant clicks a marker and picks a name; plans are saved per boss, so they can be
+-- made before the raid forms. Everyone in the group with the addon gets the plan and sees the same
+-- names on the same markers. The leader's plan beats an assistant's.
+--
+-- Messages (prefix PytteRG, fields split by ~):
+--   R~<version>                        I just joined (or reloaded): planners, send me your plans
+--   H~<version>                        hello back, so planners can count who has the addon
+--   P~<boss>~<stamp>~<part>~<parts>~t1=Name;h2=Name   one boss's plan, split into parts if long
+-- Forever blocks addon messages during boss fights; anything queued then waits until it's over.
+local ADDON, ns = ...
+
+local PREFIX = "PytteRG"
+local VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or "1"
+local HOME, INSTANCE = LE_PARTY_CATEGORY_HOME or 1, LE_PARTY_CATEGORY_INSTANCE or 2
+local issecret = issecretvalue or function() return false end
+local SendAddon = C_ChatInfo.SendAddonMessage
+local Lockdown = C_ChatInfo.InChatMessagingLockdown or function() return false end
+local RETRY = { [3] = true, [8] = true, [11] = true }   -- throttled, channel throttled, fight lockdown
+
+ns.users = {}   -- names in the group that have the addon
+ns.ROLE = { t = "Tank", h = "Healer", m = "Melee", r = "Ranged" }
+
+local function Me() return UnitName("player") end
+
+local function Channel()
+	if IsInGroup(HOME) then return IsInRaid(HOME) and "RAID" or "PARTY" end
+	if IsInGroup(INSTANCE) then return "INSTANCE_CHAT" end
+end
+
+local function Is(test, who)
+	local ok = test(who)
+	return not issecret(ok) and ok == true
+end
+
+-- Leader and assistants plan; on your own you can plan ahead for any raid.
+function ns.CanPlan()
+	if not IsInGroup() then return true end
+	return Is(UnitIsGroupLeader, "player") or Is(UnitIsGroupAssistant, "player")
+end
+
+-- The plan to show for a boss (slot -> name) and whose it is, or nil.
+function ns.PlanFor(bossId)
+	if IsInGroup() then
+		local r = ns.db.received[bossId]
+		if r and next(r.slots) then return r.slots, r.from end
+		if not ns.CanPlan() then return nil end
+	end
+	local own = ns.db.plans[bossId]
+	if own and next(own) then return own, Me() end
+end
+
+-------------------------------------------------------------------------------
+--  Sending, paced under the game's limit (about 10 at once, then 1 a second)
+-------------------------------------------------------------------------------
+local queue, bucket, last, wait = {}, 8, 0, 0
+local pump = CreateFrame("Frame")
+pump:Hide()
+pump:SetScript("OnUpdate", function(self, elapsed)
+	wait = wait - elapsed
+	if wait > 0 then return end
+	local now = GetTime()
+	bucket = math.min(8, bucket + (now - last))
+	last = now
+	if #queue == 0 then self:Hide() return end
+	local channel = Channel()
+	if not channel then wipe(queue); self:Hide() return end
+	if bucket < 1 or Lockdown() then wait = 1 return end
+	local result = SendAddon(PREFIX, queue[1], channel)
+	if RETRY[result] then wait = 2 return end
+	table.remove(queue, 1)   -- sent, or failed for a reason retrying won't fix
+	bucket = bucket - 1
+	wait = 0.1
+end)
+
+local function Queue(msg, replaces)
+	if replaces then
+		for i = #queue, 1, -1 do if queue[i]:sub(1, #replaces) == replaces then table.remove(queue, i) end end
+	end
+	queue[#queue + 1] = msg
+	pump:Show()
+end
+
+local function SendPlan(bossId)
+	local parts, chunks, cur = {}, {}, ""
+	for slot, name in pairs(ns.db.plans[bossId] or {}) do parts[#parts + 1] = slot .. "=" .. name end
+	table.sort(parts)
+	for _, p in ipairs(parts) do
+		if #cur + #p + 1 > 200 then chunks[#chunks + 1] = cur; cur = "" end
+		cur = cur == "" and p or (cur .. ";" .. p)
+	end
+	chunks[#chunks + 1] = cur   -- an empty plan is sent too: it clears the markers
+	local stamp = ns.db.planVer[bossId] or 0
+	local head = "P~" .. bossId .. "~"
+	for i, c in ipairs(chunks) do Queue(head .. stamp .. "~" .. i .. "~" .. #chunks .. "~" .. c, i == 1 and head or nil) end
+end
+
+-- The leader sends every boss they have a plan for (when the group forms and when people join);
+-- an assistant resends the plans the group got from them.
+function ns.SendAllPlans()
+	if not Channel() then return end
+	local leader = Is(UnitIsGroupLeader, "player")
+	for bossId, plan in pairs(ns.db.plans) do
+		local r = ns.db.received[bossId]
+		if next(plan) and (leader or (r and r.from == Me())) then
+			ns.db.received[bossId] = { from = Me(), v = ns.db.planVer[bossId] or 0, slots = CopyTable(plan) }
+			SendPlan(bossId)
+		end
+	end
+	if ns.RefreshNames then ns.RefreshNames() end
+end
+
+local sendAllAt
+local function ScheduleSendAll()
+	if sendAllAt then return end
+	sendAllAt = true
+	C_Timer.After(2, function() sendAllAt = nil; ns.SendAllPlans() end)
+end
+
+local dirty = {}
+local function Flush()
+	for bossId in pairs(dirty) do SendPlan(bossId) end
+	wipe(dirty)
+end
+
+-------------------------------------------------------------------------------
+--  Editing (leader, assistant, or anyone on their own)
+-------------------------------------------------------------------------------
+local function Changed(bossId)
+	ns.db.planVer[bossId] = GetServerTime()
+	local plan = ns.db.plans[bossId]
+	if IsInGroup() then
+		ns.db.received[bossId] = { from = Me(), v = ns.db.planVer[bossId], slots = CopyTable(plan) }
+		if not next(dirty) then C_Timer.After(1.5, Flush) end
+		dirty[bossId] = true
+	end
+	if ns.RefreshNames then ns.RefreshNames() end
+end
+
+-- Start from what the group sees now, so an assistant edits the leader's plan rather than an old one of their own.
+local function Editable(bossId)
+	local shown = ns.PlanFor(bossId)
+	if shown and shown ~= ns.db.plans[bossId] then ns.db.plans[bossId] = CopyTable(shown) end
+	ns.db.plans[bossId] = ns.db.plans[bossId] or {}
+	return ns.db.plans[bossId]
+end
+
+-- Put name on slot ("t1", "h2" ...); nil clears it. A name stands on one marker per boss.
+function ns.Assign(bossId, slot, name)
+	local plan = Editable(bossId)
+	if name then
+		for k, v in pairs(plan) do if v == name then plan[k] = nil end end
+	end
+	plan[slot] = name
+	Changed(bossId)
+end
+
+-- Fill every marker from the group's roles (tanks on tank markers and so on).
+function ns.FillFromRoles(bossId)
+	local plan = Editable(bossId)
+	wipe(plan)
+	for _, s in ipairs(ns.Slots(ns.byId[bossId])) do plan[s.key] = ns.AutoName(s.g, s.n) end
+	Changed(bossId)
+end
+
+function ns.ClearPlan(bossId)
+	wipe(Editable(bossId))
+	Changed(bossId)
+end
+
+-- People in the group with the addon, counting you.
+function ns.AddonUsers()
+	local n = 1
+	for name in pairs(ns.users) do
+		local raid = UnitInRaid(name)   -- raid index or nil
+		if (raid and not issecret(raid)) or Is(UnitInParty, name) then n = n + 1 end
+	end
+	return n, math.max(1, GetNumGroupMembers())
+end
+
+-------------------------------------------------------------------------------
+--  Receiving
+-------------------------------------------------------------------------------
+local partial = {}
+local helloAt = -100
+
+local function Hello()
+	if GetTime() - helloAt < 10 then return end
+	helloAt = GetTime()
+	C_Timer.After(math.random() * 3, function() Queue("H~" .. VERSION) end)
+end
+
+local function Receive(text, sender)
+	local who = Ambiguate(sender, "none")
+	if who == Me() then return end
+	local kind, a, b, c, d, e = strsplit("~", text, 6)
+	ns.users[who] = true
+	if kind == "R" then
+		if ns.CanPlan() then ScheduleSendAll() end
+		Hello()
+	elseif kind == "P" then
+		local leader = Is(UnitIsGroupLeader, who)
+		if not (leader or Is(UnitIsGroupAssistant, who)) then return end
+		local bossId, stamp, part, parts = a, tonumber(b), tonumber(c), tonumber(d)
+		if not (ns.byId[bossId] and stamp and part and parts) then return end
+		local cur = ns.db.received[bossId]
+		if cur and cur.from ~= who and not leader and Is(UnitIsGroupLeader, cur.from) then return end
+		if cur and cur.from == who and stamp < (cur.v or 0) then return end
+		local key = who .. "~" .. bossId
+		local got = partial[key]
+		if not got or got.v ~= stamp then got = { v = stamp, n = 0, parts = {} }; partial[key] = got end
+		if not got.parts[part] then got.parts[part] = e or ""; got.n = got.n + 1 end
+		if got.n < parts then return end
+		partial[key] = nil
+		local slots = {}
+		for i = 1, parts do
+			for slot, name in (got.parts[i] or ""):gmatch("(%a%d+)=([^;]+)") do slots[slot] = name end
+		end
+		ns.db.received[bossId] = { from = who, v = stamp, slots = slots }
+	end
+	if ns.RefreshNames then ns.RefreshNames() end
+end
+
+-------------------------------------------------------------------------------
+--  Events
+-------------------------------------------------------------------------------
+local inGroup = false
+local events = CreateFrame("Frame")
+C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+events:RegisterEvent("CHAT_MSG_ADDON")
+events:RegisterEvent("GROUP_ROSTER_UPDATE")
+events:RegisterEvent("PARTY_LEADER_CHANGED")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:SetScript("OnEvent", function(_, event, ...)
+	if not ns.db then return end
+	if event == "CHAT_MSG_ADDON" then
+		local prefix, text, _, sender = ...
+		if prefix == PREFIX and not issecret(text) and not issecret(sender) then Receive(text, sender) end
+		return
+	end
+	if event == "PARTY_LEADER_CHANGED" then
+		if Is(UnitIsGroupLeader, "player") then ScheduleSendAll() end
+	elseif IsInGroup() and not inGroup then
+		inGroup = true
+		wipe(ns.db.received)   -- whatever an old group's leader sent; this group's planners resend theirs
+		Queue("R~" .. VERSION)
+		if Is(UnitIsGroupLeader, "player") then ScheduleSendAll() end
+	elseif not IsInGroup() and inGroup then
+		inGroup = false
+		wipe(ns.users)
+		wipe(ns.db.received)   -- plans from the old group's leader
+	end
+	if ns.RefreshNames then ns.RefreshNames() end
+end)

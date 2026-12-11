@@ -2,11 +2,13 @@
 
 One-minute boss guides for the WoW Forever raids, in the game: Hyjal Summit, Barrow Deeps and Onyxia's Lair.
 
-- **Fight:** a diagram of each stage of the fight, with your raid's names on the markers (Play steps through them), plus the plan, what each role does, what wipes you, timings, what to bring and which bonus gear works there.
+- **Fight:** a diagram of each stage of the fight (Play steps through them), plus the plan, what each role does, what wipes you, timings, what to bring and which bonus gear works there.
 - **Loot:** every drop with its chance, filtered to your class and spec. Hover for the game's tooltip, Shift-click to link it, Ctrl-click to try it on.
 - **Tier set:** your Tier 1 pieces, set bonuses and where each token drops.
 
-The guide jumps to the boss you pull. **Post plan to raid** sends a one-line plan to raid chat.
+**Raid plan:** the raid leader or an assistant clicks a marker to choose who stands there. Plans are saved per boss, so you can make them before the raid forms ("People you've raided with" lists recent raiders by role). Everyone in the group with the addon gets the plan and sees the same names; the leader's plan beats an assistant's. The game blocks addon messages during boss fights, so changes made mid-fight go out once it ends. Without a plan, names come from group roles.
+
+The guide switches to the boss you pull. **Post plan to raid** sends a one-line plan to raid chat.
 
 Open it with `/prg` (or `/raidguide`) or the minimap button. `/prg <boss>` opens a boss; `/prg post` posts its plan.
 

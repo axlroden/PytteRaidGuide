@@ -3,7 +3,7 @@
 ## Notes: One-minute boss guides for Hyjal Summit, Barrow Deeps and Onyxia's Lair: animated diagrams, tactics, timings and loot. /prg
 ## Author: Pytte
 ## Version: 1.0.0
-## IconTexture: Interface\Icons\INV_Misc_Book_09
+## IconTexture: Interface\AddOns\PytteRaidGuide\Media\icon
 ## OptionalDeps: NaowhForever
 ## SavedVariables: PytteRaidGuideDB
 ## X-Category: Raid
@@ -17,5 +17,6 @@ Libs\LibDBIcon-1.0\lib.xml
 
 Data.lua
 Core.lua
+Sync.lua
 UI.lua
 Launcher.lua

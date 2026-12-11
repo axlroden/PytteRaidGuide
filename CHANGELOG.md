@@ -3,7 +3,8 @@
 ## 1.0.0
 
 - First version: one-minute guides for all 22 bosses in Hyjal Summit, Barrow Deeps and Onyxia's Lair.
-- Diagrams of each fight's stages, with your raid's names on the markers. Press Play to step through them.
+- Diagrams of each fight's stages. Press Play to step through them.
+- The raid leader (or an assistant) clicks a marker to choose who stands there, per boss, and can set it all up before the raid forms. Everyone in the group with the addon sees the same names. Without a plan, names come from group roles.
 - Loot for every boss with drop chances, filtered to your class and spec. Hover for the tooltip, Shift-click to link, Ctrl-click to try on.
 - Tier 1 set, set bonuses and where each token drops.
-- Picks the boss when you pull it. "Post plan to raid" sends a one-line plan to raid chat.
+- Switches to the boss you pull (it never opens the window by itself). "Post plan to raid" sends a one-line plan to raid chat.
