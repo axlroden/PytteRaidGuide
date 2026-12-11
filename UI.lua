@@ -321,7 +321,37 @@ local function MarkerMenu(m)
 		root:CreateDivider()
 		root:CreateButton("Type a name...", function() StaticPopup_Show(NAME_POPUP, label, nil, { boss = b.id, slot = slot }) end)
 		if plan[slot] then root:CreateButton("Clear " .. label, function() ns.Assign(b.id, slot, nil) end) end
+		if plan["@" .. step .. slot] then root:CreateButton("Put it back where the guide has it", function() ns.Move(b.id, step, slot, nil) end) end
 	end)
+end
+
+local function Place(m, x, y)
+	m.x, m.y = x, y
+	m:ClearAllPoints()
+	m:SetPoint("CENTER", diagram, "TOPLEFT", x * DIAG_W / 400, -y * DIAG_H / 300)
+end
+
+-- Where marker slot g..n stands on the current stage: the plan's spot if it was moved, else the guide's.
+local function Target(b, g, n, gx, gy)
+	local x, y = ns.Spot(b.id, step, g .. n)
+	if x then return x, y, true end
+	return gx, gy, false
+end
+
+-- Planners drag markers to move them; a click without a drag opens the pick list.
+local function Cursor()
+	local x, y = GetCursorPosition()
+	local scale = diagram:GetEffectiveScale()
+	return x / scale, y / scale
+end
+
+local function Drag(self)
+	local d = self.drag
+	local cx, cy = Cursor()
+	local dx, dy = cx - d.cx, cy - d.cy
+	if not d.moved and dx * dx + dy * dy < 16 then return end   -- under 4 px is still a click
+	d.moved = true
+	Place(self, math.max(0, math.min(400, d.x + dx * 400 / DIAG_W)), math.max(0, math.min(300, d.y - dy * 300 / DIAG_H)))
 end
 
 local function Marker(i)
@@ -339,19 +369,34 @@ local function Marker(i)
 		GameTooltip:AddLine(ns.ROLE[self.g] .. " " .. self.n)
 		local name = ns.NameFor(self.g, self.n)
 		if name then GameTooltip:AddLine(name, 1, 1, 1) end
-		if ns.CanPlan() then GameTooltip:AddLine("Click to choose who stands here", 0.55, 0.94, 0.74) end
+		if ns.CanPlan() then GameTooltip:AddLine("Click to choose who stands here, drag to move it", 0.55, 0.94, 0.74) end
 		GameTooltip:Show()
 	end)
 	m:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	m:SetScript("OnMouseUp", function(self) if ns.CanPlan() then MarkerMenu(self) end end)
+	m:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" or not ns.CanPlan() then return end
+		if anim then   -- finish any slide first, so every marker is where it says it is
+			for _, mv in ipairs(anim.moves) do Place(mv[1], mv[4], mv[5]) end
+			anim = nil
+		end
+		local cx, cy = Cursor()
+		self.drag = { cx = cx, cy = cy, x = self.x, y = self.y }
+		self:SetScript("OnUpdate", Drag)
+		GameTooltip:Hide()
+	end)
+	m:SetScript("OnMouseUp", function(self)
+		local d = self.drag
+		if not d then return end
+		self.drag = nil
+		self:SetScript("OnUpdate", nil)
+		if d.moved then
+			ns.Move(ns.Boss().id, step, self.g .. self.n, self.x, self.y)
+		else
+			MarkerMenu(self)
+		end
+	end)
 	markers[i] = m
 	return m
-end
-
-local function Place(m, x, y)
-	m.x, m.y = x, y
-	m:ClearAllPoints()
-	m:SetPoint("CENTER", diagram, "TOPLEFT", x * DIAG_W / 400, -y * DIAG_H / 300)
 end
 
 -- Shows stage i of the boss; markers slide to their new spots.
@@ -368,13 +413,26 @@ local function ShowStage(i, instant)
 		local m = Marker(j)
 		m:SetSize(size, size)
 		m.tex:SetTexture(MEDIA .. "tokens\\" .. t[1] .. ".png")
-		m.g, m.n = t[1], t[2]
+		m.g, m.n, m.gx, m.gy = t[1], t[2], t[3], t[4]
 		m.name:SetText(ns.NameFor(t[1], t[2]) or "")
-		if instant or not m:IsShown() or not m.x then Place(m, t[3], t[4]) else moves[#moves + 1] = { m, m.x, m.y, t[3], t[4] } end
+		local x, y = Target(b, t[1], t[2], t[3], t[4])
+		if instant or not m:IsShown() or not m.x then Place(m, x, y) else moves[#moves + 1] = { m, m.x, m.y, x, y } end
 		m:Show()
 	end
 	for j = #sc.tok + 1, #markers do markers[j]:Hide() end
 	anim = #moves > 0 and { moves = moves, t = 0 } or nil
+end
+
+-- Slide markers to where the plan has them now (after the leader moves one, or a plan arrives).
+local function ApplySpots()
+	local b, moves = ns.Boss(), {}
+	for _, m in ipairs(markers) do
+		if m:IsShown() and m.g and not m.drag then
+			local x, y = Target(b, m.g, m.n, m.gx, m.gy)
+			if x ~= m.x or y ~= m.y then moves[#moves + 1] = { m, m.x, m.y, x, y } end
+		end
+	end
+	if #moves > 0 then anim = { moves = moves, t = 0 } end
 end
 
 local planText, planButtons = nil, {}
@@ -384,6 +442,7 @@ function ns.RefreshNames()
 	for _, m in ipairs(markers) do
 		if m:IsShown() and m.g then m.name:SetText(ns.NameFor(m.g, m.n) or "") end
 	end
+	if diagram then ApplySpots() end
 	if not planText then return end
 	local b = ns.Boss()
 	local plan, from = ns.PlanFor(b.id)
@@ -398,7 +457,7 @@ function ns.RefreshNames()
 		t = grouped and "No plan yet: names come from group roles." or "No plan yet."
 	end
 	if can then
-		t = t .. " Click a marker to put someone on it."
+		t = t .. " Click a marker to put someone on it, drag it to move it."
 		if grouped then
 			local n, total = ns.AddonUsers()
 			t = t .. "  " .. n .. " of " .. total .. " have the addon."
@@ -644,7 +703,8 @@ local function Build()
 	local px = 0
 	for _, def in ipairs({
 		{ "Fill from roles", function() ns.FillFromRoles(ns.Boss().id) end },
-		{ "Clear plan", function() ns.ClearPlan(ns.Boss().id) end },
+		{ "Clear names", function() ns.ClearNames(ns.Boss().id) end },
+		{ "Reset spots", function() ns.ResetSpots(ns.Boss().id) end },
 		{ "Send now", function() ns.SendAllPlans() end, true },
 	}) do
 		local btn = Button(fight, def[1], 10, def[2], 22)

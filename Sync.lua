@@ -7,7 +7,8 @@
 -- Messages (prefix PytteRG, fields split by ~):
 --   R~<version>                        I just joined (or reloaded): planners, send me your plans
 --   H~<version>                        hello back, so planners can count who has the addon
---   P~<boss>~<stamp>~<part>~<parts>~t1=Name;h2=Name   one boss's plan, split into parts if long
+--   P~<boss>~<stamp>~<part>~<parts>~t1=Name;h2=Name;@2t1=120,45   one boss's plan (names and moved
+--                                  spots), split into parts if long
 -- Forever blocks addon messages during boss fights; anything queued then waits until it's over.
 local ADDON, ns = ...
 
@@ -146,26 +147,62 @@ local function Editable(bossId)
 	return ns.db.plans[bossId]
 end
 
+-- A plan holds names ("t1" = "Bob") and moved spots ("@2t1" = "120,45": stage 2, tank 1, in the
+-- diagrams' 400x300 coordinates). Both travel in the same messages.
+local function IsSpot(key) return key:sub(1, 1) == "@" end
+local function ValidKey(key) return key:match("^%a%d+$") or key:match("^@%d+%a%d+$") end
+
 -- Put name on slot ("t1", "h2" ...); nil clears it. A name stands on one marker per boss.
 function ns.Assign(bossId, slot, name)
 	local plan = Editable(bossId)
 	if name then
-		for k, v in pairs(plan) do if v == name then plan[k] = nil end end
+		for k, v in pairs(plan) do if v == name and not IsSpot(k) then plan[k] = nil end end
 	end
 	plan[slot] = name
+	Changed(bossId)
+end
+
+-- Move marker slot on stage to x, y; nil x puts it back where the guide has it.
+function ns.Move(bossId, stage, slot, x, y)
+	local plan = Editable(bossId)
+	plan["@" .. stage .. slot] = x and (math.floor(x + 0.5) .. "," .. math.floor(y + 0.5)) or nil
+	Changed(bossId)
+end
+
+-- Where the plan puts marker slot on stage, or nil for the guide's own spot.
+function ns.Spot(bossId, stage, slot)
+	local plan = ns.PlanFor(bossId)
+	local v = plan and plan["@" .. stage .. slot]
+	if not v then return nil end
+	local x, y = v:match("^(%-?%d+),(%-?%d+)$")
+	if x then return tonumber(x), tonumber(y) end
+end
+
+-- Whether a plan names anyone (one with only moved spots leaves names to group roles).
+function ns.HasNames(plan)
+	for k in pairs(plan) do if not IsSpot(k) then return true end end
+	return false
+end
+
+-- Put every moved marker of a boss back where the guide has it.
+function ns.ResetSpots(bossId)
+	local plan = Editable(bossId)
+	for k in pairs(plan) do if IsSpot(k) then plan[k] = nil end end
 	Changed(bossId)
 end
 
 -- Fill every marker from the group's roles (tanks on tank markers and so on).
 function ns.FillFromRoles(bossId)
 	local plan = Editable(bossId)
-	wipe(plan)
+	for k in pairs(plan) do if not IsSpot(k) then plan[k] = nil end end
 	for _, s in ipairs(ns.Slots(ns.byId[bossId])) do plan[s.key] = ns.AutoName(s.g, s.n) end
 	Changed(bossId)
 end
 
-function ns.ClearPlan(bossId)
-	wipe(Editable(bossId))
+-- Clear the names; moved spots stay.
+function ns.ClearNames(bossId)
+	local plan = Editable(bossId)
+	for k in pairs(plan) do if not IsSpot(k) then plan[k] = nil end end
 	Changed(bossId)
 end
 
@@ -215,7 +252,10 @@ local function Receive(text, sender)
 		partial[key] = nil
 		local slots = {}
 		for i = 1, parts do
-			for slot, name in (got.parts[i] or ""):gmatch("(%a%d+)=([^;]+)") do slots[slot] = name end
+			for entry in (got.parts[i] or ""):gmatch("[^;]+") do
+				local key, value = entry:match("^([^=]+)=(.+)$")
+				if key and ValidKey(key) then slots[key] = value end
+			end
 		end
 		ns.db.received[bossId] = { from = who, v = stamp, slots = slots }
 	end

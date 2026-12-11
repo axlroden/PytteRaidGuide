@@ -105,7 +105,7 @@ function ns.AutoName(g, i) return roster[g] and roster[g][i] end
 function ns.NameFor(g, i)
 	if not ns.db.names then return nil end
 	local plan = ns.PlanFor and ns.PlanFor(ns.Boss().id)
-	if plan then
+	if plan and ns.HasNames(plan) then
 		local name = plan[g .. i]
 		return name and Ambiguate(name, "short")
 	end
