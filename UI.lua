@@ -1,0 +1,629 @@
+-- Pytte Raid Guide: the window. Boss list on the left; Fight (diagram + guide), Loot and Tier set tabs.
+-- Looks like the other Pytte addons and follows NaowhForever's live theme when it's loaded.
+local ADDON, ns = ...
+
+local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
+local W, H, PAD, HEADER, SIDE = 1060, 680, 14, 46, 214
+local MAIN_X = PAD + SIDE + 16
+local MAIN_W = W - MAIN_X - PAD
+local DIAG_W, DIAG_H = 480, 360            -- the 400x300 drawings, scaled 1.2
+local QUALITY = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
+local win
+
+-------------------------------------------------------------------------------
+--  Look (same kit as Pytte Tank Stats, with the game's own font)
+-------------------------------------------------------------------------------
+local FALLBACK = {
+	bg     = { r = 0.04, g = 0.06, b = 0.13 },
+	panel  = { r = 0.08, g = 0.11, b = 0.19 },
+	line   = { r = 0.16, g = 0.21, b = 0.31 },
+	fg     = { r = 0.93, g = 0.95, b = 1.00 },
+	muted  = { r = 0.61, g = 0.65, b = 0.78 },
+	accent = { r = 0.36, g = 0.55, b = 1.00 },
+}
+local function Color(key)
+	local N = _G.NaowhForever
+	local theme = type(N) == "table" and type(N.THEME) == "table" and N.THEME or FALLBACK
+	local c = theme[key] or FALLBACK[key]
+	return c.r, c.g, c.b
+end
+local function Hex(hex) return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255 end
+
+local function Fill(parent, key, alpha, layer)
+	local tex = parent:CreateTexture(nil, layer or "BACKGROUND")
+	local r, g, b = Color(key)
+	tex:SetColorTexture(r, g, b, alpha or 1)
+	return tex
+end
+
+local function Border(parent, layer)
+	local edges = {}
+	for i = 1, 4 do
+		edges[i] = parent:CreateTexture(nil, layer or "BORDER")
+		if i <= 2 then edges[i]:SetHeight(1) else edges[i]:SetWidth(1) end
+	end
+	edges[1]:SetPoint("TOPLEFT"); edges[1]:SetPoint("TOPRIGHT")
+	edges[2]:SetPoint("BOTTOMLEFT"); edges[2]:SetPoint("BOTTOMRIGHT")
+	edges[3]:SetPoint("TOPLEFT"); edges[3]:SetPoint("BOTTOMLEFT")
+	edges[4]:SetPoint("TOPRIGHT"); edges[4]:SetPoint("BOTTOMRIGHT")
+	return function(key, r, g, b)
+		if key then r, g, b = Color(key) end
+		for _, e in ipairs(edges) do e:SetColorTexture(r, g, b, 1) end
+	end
+end
+
+local function Text(parent, size, key, justify)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(STANDARD_TEXT_FONT, size, "")
+	fs:SetTextColor(Color(key or "fg"))
+	fs:SetJustifyH(justify or "LEFT")
+	fs:SetJustifyV("TOP")
+	return fs
+end
+
+local function Button(parent, label, w, onClick, h)
+	local btn = CreateFrame("Button", nil, parent)
+	btn:SetSize(w, h or 24)
+	Fill(btn, "panel"):SetAllPoints()
+	local edge = Border(btn)
+	btn.text = Text(btn, 12, "fg", "CENTER")
+	btn.text:SetPoint("CENTER")
+	btn.text:SetJustifyV("MIDDLE")
+	btn.text:SetText(label)
+	function btn:Mark(on) self.on = on; edge(on and "accent" or "line") end
+	btn:Mark(false)
+	btn:SetScript("OnEnter", function() edge("accent") end)
+	btn:SetScript("OnLeave", function(self) edge(self.on and "accent" or "line") end)
+	btn:SetScript("OnClick", onClick)
+	return btn
+end
+
+local function Toggle(parent, label, get, set)
+	local btn = CreateFrame("Button", nil, parent)
+	btn:SetSize(200, 20)
+	local square = CreateFrame("Frame", nil, btn)
+	square:SetSize(14, 14)
+	square:SetPoint("LEFT")
+	Fill(square, "panel"):SetAllPoints()
+	local edge = Border(square)
+	local check = Fill(square, "accent", 1, "ARTWORK")
+	check:SetPoint("TOPLEFT", 3, -3)
+	check:SetPoint("BOTTOMRIGHT", -3, 3)
+	local text = Text(btn, 12, "fg")
+	text:SetPoint("LEFT", square, "RIGHT", 7, 0)
+	text:SetJustifyV("MIDDLE")
+	text:SetText(label)
+	btn:SetWidth(text:GetStringWidth() + 26)
+	function btn:Refresh()
+		local on = get() and true or false
+		check:SetShown(on)
+		edge(on and "accent" or "line")
+	end
+	btn:SetScript("OnClick", function(self) set(not get()); self:Refresh() end)
+	btn:Refresh()
+	return btn
+end
+
+-- A scrolling area: mouse wheel and a thin bar. Put things on .child.
+local function Scroller(parent, w, h)
+	local sf = CreateFrame("ScrollFrame", nil, parent)
+	sf:SetSize(w, h)
+	local child = CreateFrame("Frame", nil, sf)
+	child:SetSize(w - 10, 1)
+	sf:SetScrollChild(child)
+	sf.child = child
+	local bar = Fill(sf, "accent", 0.6, "OVERLAY")
+	bar:SetWidth(3)
+	local function Bar()
+		local range = sf:GetVerticalScrollRange()
+		bar:SetShown(range > 1)
+		if range <= 1 then return end
+		local size = math.max(24, h * h / (h + range))
+		bar:SetHeight(size)
+		bar:ClearAllPoints()
+		bar:SetPoint("TOPRIGHT", sf, "TOPRIGHT", 0, -(h - size) * sf:GetVerticalScroll() / range)
+	end
+	sf:EnableMouseWheel(true)
+	sf:SetScript("OnMouseWheel", function(self, delta)
+		local v = math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - delta * 48))
+		self:SetVerticalScroll(v)
+		Bar()
+	end)
+	function sf:Reset(height)
+		child:SetHeight(math.max(1, height))
+		self:SetVerticalScroll(0)
+		C_Timer.After(0, Bar)
+	end
+	return sf
+end
+
+-------------------------------------------------------------------------------
+--  Links in text: hover shows the game's tooltip, shift-click puts it in chat
+-------------------------------------------------------------------------------
+local function LinkOf(link)
+	local kind, id = link:match("^(%a+):(%d+)")
+	id = tonumber(id)
+	if kind == "item" then
+		local full = select(2, C_Item.GetItemInfo(id))
+		if not full then C_Item.RequestLoadItemDataByID(id) end
+		return full
+	elseif kind == "spell" then
+		return C_Spell and C_Spell.GetSpellLink and C_Spell.GetSpellLink(id) or GetSpellLink and GetSpellLink(id)
+	end
+end
+
+-- ChatEdit_InsertLink is only a fallback in Forever's UI; ChatFrameUtil.InsertLink is the real one.
+local function InsertLink(link)
+	local f = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+	if f then f(link) end
+end
+
+local function Linkable(frame)
+	frame:SetHyperlinksEnabled(true)
+	frame:SetScript("OnHyperlinkEnter", function(self, link)
+		GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+		GameTooltip:SetHyperlink(link)
+		GameTooltip:Show()
+	end)
+	frame:SetScript("OnHyperlinkLeave", function() GameTooltip:Hide() end)
+	frame:SetScript("OnHyperlinkClick", function(_, link)
+		if IsModifiedClick("CHATLINK") then
+			local full = LinkOf(link)
+			if full then InsertLink(full) end
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+--  Item rows (Loot and Tier set)
+-------------------------------------------------------------------------------
+local rows = {}
+local function ItemRow(parent)
+	local row = CreateFrame("Button", nil, parent)
+	row:SetSize(370, 42)
+	local hl = Fill(row, "panel", 0.8)
+	hl:SetAllPoints()
+	hl:Hide()
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetSize(34, 34)
+	row.icon:SetPoint("LEFT", 2, 0)
+	row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	local frame = CreateFrame("Frame", nil, row)
+	frame:SetPoint("TOPLEFT", row.icon, -1, 1)
+	frame:SetPoint("BOTTOMRIGHT", row.icon, 1, -1)
+	row.edge = Border(frame, "OVERLAY")
+	row.name = Text(row, 13, "fg")
+	row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 9, -1)
+	row.name:SetPoint("RIGHT", -52, 0)
+	row.name:SetWordWrap(false)
+	row.meta = Text(row, 11, "muted")
+	row.meta:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+	row.meta:SetPoint("RIGHT", -52, 0)
+	row.meta:SetWordWrap(false)
+	row.pct = Text(row, 12, "muted", "RIGHT")
+	row.pct:SetPoint("RIGHT", -6, 0)
+	row.pct:SetJustifyV("MIDDLE")
+	row:SetScript("OnEnter", function(self)
+		hl:Show()
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(self.id)
+		GameTooltip:Show()
+	end)
+	row:SetScript("OnLeave", function() hl:Hide(); GameTooltip:Hide() end)
+	row:SetScript("OnClick", function(self)
+		local link = LinkOf("item:" .. self.id)
+		if IsModifiedClick("DRESSUP") then
+			DressUpItemLink(link or ("item:" .. self.id))
+		elseif IsModifiedClick("CHATLINK") then
+			if link then InsertLink(link) else ns.Print("Item data is still loading; try again.") end
+		end
+	end)
+	return row
+end
+
+local function FillRow(row, id, right)
+	local it = ns.ITEMS[id]
+	row.id = id
+	row.icon:SetTexture("Interface\\Icons\\" .. it.icon)
+	local hex = QUALITY[it.q] or "ffffff"
+	row.edge(nil, Hex(hex))
+	row.name:SetText("|cff" .. hex .. it.n .. "|r")
+	local meta = (it.s ~= "" and it.k ~= "") and (it.s .. ", " .. it.k) or (it.s ~= "" and it.s) or (it.c ~= "" and ("For " .. it.c)) or it.kind
+	if it.l >= 70 then meta = meta .. " - item level " .. it.l end
+	local have = C_Item.GetItemCount(id, true)
+	if have and not (issecretvalue and issecretvalue(have)) and have > 0 then meta = "|cff8cf0bdYou have it|r - " .. meta end
+	row.meta:SetText(meta)
+	row.pct:SetText(right or "")
+	row:Show()
+end
+
+-------------------------------------------------------------------------------
+--  The window
+-------------------------------------------------------------------------------
+local sideButtons, raidButtons, tabButtons, stageButtons, markers = {}, {}, {}, {}, {}
+local panes = {}
+local diagram, scene, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
+local kind = "All"
+local playing, step, anim = false, 1, nil
+
+local function Pane(name)
+	local f = CreateFrame("Frame", nil, win)
+	f:SetPoint("TOPLEFT", MAIN_X, -HEADER - 104)
+	f:SetPoint("BOTTOMRIGHT", -PAD, PAD + 30)
+	panes[name] = f
+	return f
+end
+
+local function MarkerSize(raid) return raid == "onyxia" and 11 or raid == "hyjal" and 14 or 17 end
+
+local function Marker(i)
+	local m = markers[i]
+	if m then return m end
+	m = CreateFrame("Frame", nil, diagram)
+	m.tex = m:CreateTexture(nil, "ARTWORK")
+	m.tex:SetAllPoints()
+	m.name = Text(m, 10, "fg", "CENTER")
+	m.name:SetPoint("TOP", m, "BOTTOM", 0, -1)
+	m.name:SetShadowOffset(1, -1)
+	markers[i] = m
+	return m
+end
+
+local function Place(m, x, y)
+	m.x, m.y = x, y
+	m:ClearAllPoints()
+	m:SetPoint("CENTER", diagram, "TOPLEFT", x * DIAG_W / 400, -y * DIAG_H / 300)
+end
+
+-- Shows stage i of the boss; markers slide to their new spots.
+local function ShowStage(i, instant)
+	local b = ns.Boss()
+	step = ((i - 1) % #b.scenes) + 1
+	local sc = b.scenes[step]
+	scene:SetTexture(MEDIA .. "scenes\\" .. sc.img:gsub("^scene_", "") .. ".png")
+	caption:SetText(sc.c)
+	for j, btn in ipairs(stageButtons) do btn:Mark(j == step) end
+	local size = MarkerSize(b.raid)
+	local moves = {}
+	for j, t in ipairs(sc.tok) do
+		local m = Marker(j)
+		m:SetSize(size, size)
+		m.tex:SetTexture(MEDIA .. "tokens\\" .. t[1] .. ".png")
+		m.g, m.n = t[1], t[2]
+		m.name:SetText(ns.NameFor(t[1], t[2]) or "")
+		if instant or not m:IsShown() or not m.x then Place(m, t[3], t[4]) else moves[#moves + 1] = { m, m.x, m.y, t[3], t[4] } end
+		m:Show()
+	end
+	for j = #sc.tok + 1, #markers do markers[j]:Hide() end
+	anim = #moves > 0 and { moves = moves, t = 0 } or nil
+end
+
+function ns.RefreshNames()
+	for _, m in ipairs(markers) do
+		if m:IsShown() and m.g then m.name:SetText(ns.NameFor(m.g, m.n) or "") end
+	end
+end
+
+local function Line(head, body, hex)
+	return "|cff" .. (hex or "ffd100") .. head .. "|r\n" .. body .. "\n\n"
+end
+
+local function FillGuide(b)
+	local rc = ns.raidById[b.raid].color
+	local t = Line("The plan", b.lead, rc)
+	for _, s in ipairs(b.steps) do t = t .. Line(s[1], s[2], rc) end
+	t = t .. "|cff69b1ffTanks:|r " .. b.tank .. "\n|cff74e39cHealers:|r " .. b.heal .. "\n|cffffb25cDPS:|r " .. b.dps .. "\n\n"
+	t = t .. Line(b.locked and "Caution" or "What wipes you", b.die, "ff7466")
+	if #b.timeline > 0 then t = t .. Line("When things happen", table.concat(b.timeline, "\n"), rc) end
+	if #b.prep > 0 then t = t .. Line("Bring", "- " .. table.concat(b.prep, "\n- "), rc) end
+	if #b.gear > 0 then t = t .. Line("Bonus gear here", table.concat(b.gear, "\n"), rc) end
+	guideText:SetText(t)
+	guide:Reset(guideText:GetStringHeight() + 20)
+end
+
+local function FillLoot(b)
+	local child, spec = lootScroll.child, ns.Spec()
+	for _, r in ipairs(rows) do if r:GetParent() == child then r:Hide() end end
+	specButton.text:SetText(spec and spec.label or "All classes")
+	local want = spec and ns.WANT[spec.key]
+	local list, present = {}, {}
+	for _, d in ipairs(b.loot) do
+		local id = d[1]
+		if not want or want[id] then
+			present[ns.ITEMS[id].kind] = true
+			if kind == "All" or ns.ITEMS[id].kind == kind then list[#list + 1] = d end
+		end
+	end
+	-- kind chips: only kinds this boss has for you
+	local x = 0
+	for i, k in ipairs({ "All", unpack(ns.KINDS) }) do
+		local chip = chipRow[i]
+		chip:SetShown(k == "All" or present[k])
+		if chip:IsShown() then chip:ClearAllPoints(); chip:SetPoint("TOPLEFT", x, 0); x = x + chip:GetWidth() + 6; chip:Mark(kind == k) end
+	end
+	local n = 0
+	for _, d in ipairs(list) do
+		n = n + 1
+		local row = rows["loot" .. n]
+		if not row then row = ItemRow(child); rows["loot" .. n] = row; rows[#rows + 1] = row end
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", ((n - 1) % 2) * 384, -math.floor((n - 1) / 2) * 46)
+		FillRow(row, d[1], d[2] > 0 and (d[2] .. "%") or "-")
+	end
+	lootScroll.empty:SetShown(n == 0)
+	lootScroll.empty:SetText(#b.loot == 0 and ("No loot seen yet: nobody has killed " .. b.name .. ".")
+		or "Nothing here for your class and spec. Pick All classes to see everything.")
+	lootScroll:Reset(math.ceil(n / 2) * 46 + 10)
+end
+
+local function FillTier()
+	local child, spec = tierScroll.child, ns.Spec()
+	for _, r in ipairs(rows) do if r:GetParent() == child then r:Hide() end end
+	if not spec then
+		tierScroll.head:SetText("Pick your class and spec on the Loot tab to see your Tier 1 set.")
+		tierScroll.body:SetText("")
+		tierScroll:Reset(60)
+		return
+	end
+	local set = ns.SETS[spec.set]
+	tierScroll.head:SetText("|cffa335ee" .. set.name .. "|r  " .. spec.label)
+	for i, id in ipairs(set.pieces) do
+		local row = rows["tier" .. i]
+		if not row then row = ItemRow(child); rows["tier" .. i] = row; rows[#rows + 1] = row end
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", ((i - 1) % 2) * 384, -34 - math.floor((i - 1) / 2) * 46)
+		FillRow(row, id)
+	end
+	local group
+	for name, classes in pairs(ns.TOKEN_GROUP) do
+		for _, c in ipairs(classes) do if c == spec.class then group = name end end
+	end
+	local t = "|cffffd100Set bonuses|r\n" .. table.concat(set.bonus, "\n") .. "\n\n|cffffd100Tokens|r (yours say \"of the " .. (group or "?") .. "\")\n"
+	for _, k in ipairs(ns.TOKENS) do
+		t = t .. k.slot .. ": " .. ns.byId[k.boss].name .. ", then " .. k.quest .. " to Loren Ravenlock with " .. k.need .. "\n"
+	end
+	t = t .. "Gloves and legs: no token seen yet."
+	tierScroll.body:SetText(t)
+	tierScroll:Reset(34 + 3 * 46 + 16 + tierScroll.body:GetStringHeight() + 20)
+end
+
+local function ShowTab(name)
+	ns.db.tab = name
+	for k, f in pairs(panes) do f:SetShown(k == name) end
+	for k, btn in pairs(tabButtons) do btn:Mark(k == name) end
+end
+
+function ns.Refresh()
+	if not win or not win:IsShown() then return end
+	local b = ns.Boss()
+	local raid = ns.raidById[b.raid]
+	for _, btn in ipairs(raidButtons) do btn:Mark(btn.raid == b.raid) end
+	local list = ns.BossesOf(b.raid)
+	for i, btn in ipairs(sideButtons) do
+		local x = list[i]
+		btn:SetShown(x ~= nil)
+		if x then
+			btn.boss = x.id
+			btn.icon:SetTexture(MEDIA .. "emblems\\" .. x.id .. ".png")
+			btn.text:SetText(x.name .. (x.locked and " |cff9d9d9d(sealed)|r" or ""))
+			btn:Mark(x.id == b.id)
+		end
+	end
+	emblem:SetTexture(MEDIA .. "emblems\\" .. b.id .. ".png")
+	nameText:SetText(b.name)
+	subText:SetText("|cff" .. raid.color .. raid.name .. ", " .. b.wing .. "|r   " .. table.concat(b.types, ", ") .. "   |cff9d9d9d" .. b.biomes .. "|r")
+	bringText:SetText(b.locked and ("|cffc7b2ffStill sealed: this guide comes from game files, not real pulls.|r")
+		or (raid.size .. " players: " .. b.bring .. ". Kills take " .. b.time:lower() .. "."))
+	for i, btn in ipairs(stageButtons) do
+		local sc = b.scenes[i]
+		btn:SetShown(sc ~= nil)
+		if sc then btn.text:SetText(sc.n); btn:SetWidth(math.max(60, btn.text:GetStringWidth() + 20)) end
+	end
+	local x = 0
+	for i, btn in ipairs(stageButtons) do
+		if btn:IsShown() then btn:ClearAllPoints(); btn:SetPoint("TOPLEFT", panes.fight, "TOPLEFT", x, 0); x = x + btn:GetWidth() + 6 end
+	end
+	if win.boss ~= b.id then win.boss = b.id; kind = "All"; ShowStage(1, true) end
+	FillGuide(b)
+	FillLoot(b)
+	FillTier()
+	ShowTab(ns.db.tab or "fight")
+end
+
+local function Build()
+	win = CreateFrame("Frame", "PytteRaidGuideFrame", UIParent)
+	win:Hide()
+	win:SetSize(W, H)
+	win:SetPoint("CENTER")
+	win:SetFrameStrata("HIGH")
+	win:SetToplevel(true)
+	win:SetClampedToScreen(true)
+	win:SetMovable(true)
+	win:EnableMouse(true)
+	win:RegisterForDrag("LeftButton")
+	win:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	win:SetScript("OnShow", function() ns.Refresh() end)
+	win:SetScript("OnHide", function() playing = false end)
+	tinsert(UISpecialFrames, "PytteRaidGuideFrame")   -- Esc closes it
+
+	Fill(win, "bg", 0.97):SetAllPoints()
+	Border(win)("line")
+	local title = Text(win, 20, "fg")
+	title:SetPoint("LEFT", win, "TOPLEFT", PAD, -HEADER / 2 + 8)
+	title:SetText("Pytte Raid Guide")
+	local checked = Text(win, 11, "muted")
+	checked:SetPoint("LEFT", title, "RIGHT", 12, -2)
+	checked:SetText("Guides checked " .. ns.CHECKED)
+	local close = Button(win, "x", 24, function() win:Hide() end)
+	close:SetPoint("RIGHT", win, "TOPRIGHT", -PAD, -HEADER / 2)
+
+	-- left: raids, then that raid's bosses
+	for i, r in ipairs(ns.RAIDS) do
+		local short = r.id == "hyjal" and "Hyjal" or r.id == "barrow" and "Barrow" or "Onyxia"
+		local btn = Button(win, short, (SIDE - 12) / 3, function() ns.Select(ns.BossesOf(r.id)[1].id) end)
+		btn.raid = r.id
+		btn:SetPoint("TOPLEFT", PAD + (i - 1) * ((SIDE - 12) / 3 + 6), -HEADER)
+		raidButtons[i] = btn
+	end
+	for i = 1, 13 do
+		local btn = Button(win, "", SIDE, function(self) ns.Select(self.boss) end, 36)
+		btn:SetPoint("TOPLEFT", PAD, -HEADER - 32 - (i - 1) * 40)
+		btn.icon = btn:CreateTexture(nil, "ARTWORK")
+		btn.icon:SetSize(30, 30)
+		btn.icon:SetPoint("LEFT", 4, 0)
+		btn.text:ClearAllPoints()
+		btn.text:SetPoint("LEFT", btn.icon, "RIGHT", 8, 0)
+		btn.text:SetPoint("RIGHT", -6, 0)
+		btn.text:SetJustifyH("LEFT")
+		btn.text:SetWordWrap(false)
+		sideButtons[i] = btn
+	end
+
+	-- boss header
+	emblem = win:CreateTexture(nil, "ARTWORK")
+	emblem:SetSize(76, 76)
+	emblem:SetPoint("TOPLEFT", MAIN_X, -HEADER + 4)
+	nameText = Text(win, 24, "fg")
+	nameText:SetPoint("TOPLEFT", emblem, "TOPRIGHT", 12, -6)
+	subText = Text(win, 12, "fg")
+	subText:SetPoint("TOPLEFT", nameText, "BOTTOMLEFT", 0, -6)
+	bringText = Text(win, 12, "muted")
+	bringText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -5)
+	local post = Button(win, "Post plan to raid", 140, function() ns.Post(ns.Boss()) end)
+	post:SetPoint("TOPRIGHT", -PAD, -HEADER)
+	for i, t in ipairs({ { "fight", "Fight" }, { "loot", "Loot" }, { "tier", "Tier set" } }) do
+		local btn = Button(win, t[2], 86, function() ShowTab(t[1]) end, 28)
+		btn:SetPoint("TOPLEFT", MAIN_X + (i - 1) * 92, -HEADER - 70)
+		tabButtons[t[1]] = btn
+	end
+
+	-- Fight: stages and diagram on the left, the guide on the right
+	local fight = Pane("fight")
+	for i = 1, 4 do
+		local btn = Button(fight, "", 80, function() playing = false; ShowStage(i) end)
+		stageButtons[i] = btn
+	end
+	local play = Button(fight, "Play", 60, function(self)
+		playing = not playing
+		self.text:SetText(playing and "Pause" or "Play")
+		self.t = 0
+	end)
+	play:SetPoint("TOPLEFT", DIAG_W - 60, 0)
+	diagram = CreateFrame("Frame", nil, fight)
+	diagram:SetSize(DIAG_W, DIAG_H)
+	diagram:SetPoint("TOPLEFT", 0, -32)
+	scene = diagram:CreateTexture(nil, "BACKGROUND")
+	scene:SetAllPoints()
+	scene:SetTexCoord(0, 1, 0, 0.75)
+	Border(diagram)("line")
+	diagram:SetScript("OnUpdate", function(_, elapsed)
+		if anim then
+			anim.t = anim.t + elapsed / 0.7
+			local p = math.min(1, anim.t)
+			local e = p < 0.5 and 2 * p * p or 1 - (-2 * p + 2) ^ 2 / 2
+			for _, mv in ipairs(anim.moves) do
+				local m = mv[1]
+				m:ClearAllPoints()
+				m:SetPoint("CENTER", diagram, "TOPLEFT", (mv[2] + (mv[4] - mv[2]) * e) * DIAG_W / 400, -(mv[3] + (mv[5] - mv[3]) * e) * DIAG_H / 300)
+				if p >= 1 then m.x, m.y = mv[4], mv[5] end
+			end
+			if p >= 1 then anim = nil end
+		end
+		if playing then
+			play.t = (play.t or 0) + elapsed
+			if play.t > 4 then play.t = 0; ShowStage(step + 1) end
+		end
+	end)
+	local capFrame = CreateFrame("Frame", nil, fight)
+	capFrame:SetPoint("TOPLEFT", diagram, "BOTTOMLEFT", 0, -8)
+	capFrame:SetSize(DIAG_W, 44)
+	caption = Text(capFrame, 13, "fg")
+	caption:SetAllPoints()
+	Linkable(capFrame)
+	local legend = Text(fight, 11, "muted")
+	legend:SetPoint("TOPLEFT", capFrame, "BOTTOMLEFT", 0, -4)
+	legend:SetText("|cff69b1ffSquare|r tank   |cff74e39cCross|r healer   |cffffb25cTriangle|r melee   |cffffe58cDot|r ranged   |cffd3a0ffDiamond|r add   |cffff7466Red|r danger")
+	guide = Scroller(fight, MAIN_W - DIAG_W - 20, H - HEADER - 104 - PAD - 30)
+	guide:SetPoint("TOPLEFT", DIAG_W + 20, 0)
+	guideText = Text(guide.child, 13, "fg")
+	guideText:SetPoint("TOPLEFT")
+	guideText:SetWidth(MAIN_W - DIAG_W - 34)
+	guideText:SetSpacing(2)
+	Linkable(guide.child)
+
+	-- Loot: class and spec, kinds, then the drops
+	local loot = Pane("loot")
+	specButton = Button(loot, "", 200, function(self)
+		MenuUtil.CreateContextMenu(self, function(_, root)
+			root:CreateRadio("All classes", function() return ns.db.spec == "" end, function() ns.db.spec = ""; ns.Refresh() end)
+			local byClass, order = {}, {}
+			for _, s in ipairs(ns.SPECS) do
+				if not byClass[s.class] then byClass[s.class] = {}; order[#order + 1] = s.class end
+				table.insert(byClass[s.class], s)
+			end
+			for _, c in ipairs(order) do
+				local sub = root:CreateButton(c)
+				for _, s in ipairs(byClass[c]) do
+					sub:CreateRadio(s.spec, function() local cur = ns.Spec(); return cur and cur.key == s.key end, function() ns.db.spec = s.key; ns.Refresh() end)
+				end
+			end
+		end)
+	end)
+	specButton:SetPoint("TOPLEFT")
+	local hint = Text(loot, 11, "muted")
+	hint:SetPoint("LEFT", specButton, "RIGHT", 12, 0)
+	hint:SetText("Hover for the tooltip. Shift-click links it in chat, Ctrl-click tries it on.")
+	chipRow = {}
+	local chips = CreateFrame("Frame", nil, loot)
+	chips:SetPoint("TOPLEFT", 0, -32)
+	chips:SetSize(MAIN_W, 24)
+	for i, k in ipairs({ "All", unpack(ns.KINDS) }) do
+		local chip = Button(chips, k, 60, function() kind = k; FillLoot(ns.Boss()) end, 22)
+		chip:SetWidth(chip.text:GetStringWidth() + 18)
+		chipRow[i] = chip
+	end
+	lootScroll = Scroller(loot, MAIN_W, H - HEADER - 104 - PAD - 30 - 62)
+	lootScroll:SetPoint("TOPLEFT", 0, -62)
+	lootScroll.empty = Text(lootScroll.child, 13, "muted")
+	lootScroll.empty:SetPoint("TOPLEFT", 4, -6)
+
+	-- Tier set for your spec
+	local tier = Pane("tier")
+	tierScroll = Scroller(tier, MAIN_W, H - HEADER - 104 - PAD - 30)
+	tierScroll:SetPoint("TOPLEFT")
+	tierScroll.head = Text(tierScroll.child, 16, "fg")
+	tierScroll.head:SetPoint("TOPLEFT", 0, -4)
+	tierScroll.body = Text(tierScroll.child, 13, "fg")
+	tierScroll.body:SetPoint("TOPLEFT", 0, -34 - 3 * 46 - 10)
+	tierScroll.body:SetWidth(MAIN_W - 20)
+	tierScroll.body:SetSpacing(2)
+	Linkable(tierScroll.child)
+
+	-- footer settings
+	local x = PAD
+	for _, t in ipairs({
+		{ "Raid names on the markers", function() return ns.db.names end, function(on) ns.db.names = on; ns.RefreshNames() end },
+		{ "Open when a boss is pulled", function() return ns.db.autoOpen end, function(on) ns.db.autoOpen = on end },
+		{ "Minimap button", function() return not ns.db.minimap.hide end, function(on) if ns.ShowMinimap then ns.ShowMinimap(on) end end },
+	}) do
+		local tg = Toggle(win, t[1], t[2], t[3])
+		tg:SetPoint("BOTTOMLEFT", x, PAD - 2)
+		x = x + tg:GetWidth() + 22
+	end
+	local site = Text(win, 11, "muted", "RIGHT")
+	site:SetPoint("BOTTOMRIGHT", -PAD, PAD + 2)
+	site:SetText("More on the Forever raid guides website: diagrams, loot browser and progress")
+end
+
+function ns.Show()
+	if not win then Build() end
+	win:Show()
+	ns.Refresh()
+end
+
+function ns.Toggle()
+	if win and win:IsShown() then win:Hide() else ns.Show() end
+end
+
+function ns.Shown() return win ~= nil and win:IsShown() end

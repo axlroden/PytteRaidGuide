@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: Pytte Raid Guide
+## Notes: One-minute boss guides for Hyjal Summit, Barrow Deeps and Onyxia's Lair: animated diagrams, tactics, timings and loot. /prg
+## Author: Pytte
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## OptionalDeps: NaowhForever
+## SavedVariables: PytteRaidGuideDB
+## X-Category: Raid
+## X-License: MIT
+## X-Website: https://github.com/axlroden/PytteRaidGuide
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.xml
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\lib.xml
+
+Data.lua
+Core.lua
+UI.lua
+Launcher.lua

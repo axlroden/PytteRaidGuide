@@ -1,0 +1,154 @@
+-- Pytte Raid Guide: the one-minute boss guides from the Forever raid guides website, in the game.
+-- Data.lua is generated from the website (forever-raids/tools/build_addon.mjs).
+local ADDON, ns = ...
+
+local DEFAULTS = { raid = "hyjal", boss = "bandalar", tab = "fight", spec = false, names = true, autoOpen = false, minimap = { hide = false } }
+local INSTANCE_RAID = { ["Hyjal Summit"] = "hyjal", ["The Barrow Deeps"] = "barrow", ["Barrow Deeps"] = "barrow", ["Onyxia's Lair"] = "onyxia" }
+local issecret = issecretvalue or function() return false end
+
+ns.byId, ns.byEncounter, ns.byName, ns.raidById = {}, {}, {}, {}
+for i, b in ipairs(ns.BOSSES) do
+	b.index = i
+	ns.byId[b.id] = b
+	if b.encounter then ns.byEncounter[b.encounter] = b end
+	ns.byName[b.name:lower()] = b
+end
+for _, r in ipairs(ns.RAIDS) do ns.raidById[r.id] = r end
+-- Names the game uses that differ from ours.
+ns.byName["bandalar, summit guardian"] = ns.byId.bandalar
+ns.byName["sonya darkhollow"] = ns.byId.sonya
+ns.byName["valdrus blackthorne"] = ns.byId.wildking
+
+function ns.BossesOf(raid)
+	local list = {}
+	for _, b in ipairs(ns.BOSSES) do if b.raid == raid then list[#list + 1] = b end end
+	return list
+end
+
+function ns.Boss() return ns.byId[ns.db.boss] or ns.BOSSES[1] end
+
+function ns.Select(id, tab)
+	local b = ns.byId[id]
+	if not b then return end
+	ns.db.boss, ns.db.raid = b.id, b.raid
+	if tab then ns.db.tab = tab end
+	if ns.Refresh then ns.Refresh() end
+end
+
+function ns.Print(msg) print("|cff8cf0bdPytte Raid Guide:|r " .. msg) end
+
+-------------------------------------------------------------------------------
+--  Your class and spec, for the loot filter (picked once, then remembered)
+-------------------------------------------------------------------------------
+function ns.Spec()
+	if ns.db.spec == "" then return nil end   -- "All classes"
+	if ns.db.spec then
+		for _, s in ipairs(ns.SPECS) do if s.key == ns.db.spec then return s end end
+	end
+	local file = select(2, UnitClass("player"))   -- "WARLOCK"; the data uses "Warlock"
+	local name = file and (file:sub(1, 1) .. file:sub(2):lower())
+	for _, s in ipairs(ns.SPECS) do if s.class == name then return s end end
+end
+
+-------------------------------------------------------------------------------
+--  Raid names on the diagram markers: tanks, healers, then melee and ranged
+-------------------------------------------------------------------------------
+local MELEE = { WARRIOR = true, ROGUE = true, PALADIN = true }
+local roster = { t = {}, h = {}, m = {}, r = {} }
+
+local function Add(unit)
+	if not UnitExists(unit) then return end
+	local name, role, class = UnitName(unit), UnitGroupRolesAssigned(unit), select(2, UnitClass(unit))
+	if issecret(name) or issecret(role) or issecret(class) or not name then return end
+	local g = role == "TANK" and "t" or role == "HEALER" and "h" or (MELEE[class] and "m" or "r")
+	local list = roster[g]
+	list[#list + 1] = Ambiguate(name, "short")
+end
+
+function ns.UpdateRoster()
+	for _, list in pairs(roster) do wipe(list) end
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do Add("raid" .. i) end
+	else
+		Add("player")
+		for i = 1, 4 do Add("party" .. i) end
+	end
+	if ns.RefreshNames then ns.RefreshNames() end
+end
+
+-- The name on marker g (t, h, m or r) number i, or nil.
+function ns.NameFor(g, i)
+	if not ns.db.names then return nil end
+	return roster[g] and roster[g][i]
+end
+
+-------------------------------------------------------------------------------
+--  Raid chat
+-------------------------------------------------------------------------------
+function ns.Post(boss)
+	local text = boss.name .. ": " .. boss.chat
+	local channel = IsInRaid(LE_PARTY_CATEGORY_INSTANCE) and "INSTANCE_CHAT" or IsInRaid() and "RAID" or IsInGroup() and "PARTY"
+	if channel then
+		local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage   -- the global is only a fallback now
+		send(text, channel)
+	else
+		ns.Print(text)
+	end
+end
+
+-------------------------------------------------------------------------------
+--  Events
+-------------------------------------------------------------------------------
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:SetScript("OnEvent", function(self, event, ...)
+	if event == "ADDON_LOADED" then
+		if ... ~= ADDON then return end
+		PytteRaidGuideDB = PytteRaidGuideDB or {}
+		ns.db = PytteRaidGuideDB
+		for k, v in pairs(DEFAULTS) do
+			if ns.db[k] == nil then ns.db[k] = type(v) == "table" and CopyTable(v) or v end
+		end
+		if not ns.byId[ns.db.boss] then ns.db.boss = DEFAULTS.boss end
+		self:UnregisterEvent("ADDON_LOADED")
+		self:RegisterEvent("PLAYER_LOGIN")
+		self:RegisterEvent("ENCOUNTER_START")
+		self:RegisterEvent("GROUP_ROSTER_UPDATE")
+		self:RegisterEvent("PLAYER_ROLES_ASSIGNED")
+		self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+	elseif event == "PLAYER_LOGIN" then
+		if ns.SetupMinimap then ns.SetupMinimap() end
+		ns.UpdateRoster()
+	elseif event == "ENCOUNTER_START" then
+		local id, name = ...
+		local b = (not issecret(id) and ns.byEncounter[id]) or (type(name) == "string" and not issecret(name) and ns.byName[name:lower()])
+		if b then
+			ns.Select(b.id, "fight")
+			if ns.db.autoOpen and ns.Show then ns.Show() end
+		end
+	elseif event == "ZONE_CHANGED_NEW_AREA" then
+		local zone = GetInstanceInfo()
+		local raid = not issecret(zone) and INSTANCE_RAID[zone]
+		if raid and ns.Boss().raid ~= raid then ns.Select(ns.BossesOf(raid)[1].id) end
+	else
+		ns.UpdateRoster()
+	end
+end)
+
+-------------------------------------------------------------------------------
+--  /raidguide and /prg
+-------------------------------------------------------------------------------
+SLASH_PYTTERAIDGUIDE1, SLASH_PYTTERAIDGUIDE2 = "/raidguide", "/prg"
+SlashCmdList.PYTTERAIDGUIDE = function(msg)
+	msg = strtrim(msg or ""):lower()
+	if msg == "" then ns.Toggle() return end
+	if msg == "post" then ns.Post(ns.Boss()) return end
+	for _, b in ipairs(ns.BOSSES) do
+		if b.id == msg or b.name:lower():find(msg, 1, true) then
+			ns.Select(b.id)
+			ns.Show()
+			return
+		end
+	end
+	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg post sends its plan to the group.")
+end
