@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
 
 - New: raid notes. The raid leader or an assistant writes a note per boss, or one for the whole raid, in the new Notes tab, and everyone in the group with the addon gets it. You can also keep a private one.
 - Write plain lines: `0:45 every 60 Healers: dispel the roots`. Lines for your name, role, class or marker light up, and times count down in the fight. "Start from the guide" fills in the known casts and each role's job. Method Raid Tools notes can be pasted in.
