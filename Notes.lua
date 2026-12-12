@@ -36,6 +36,7 @@ local function Whole(s, cut)
 	while cut > 0 and (s:byte(cut + 1) or 0) >= 128 and s:byte(cut + 1) < 192 do cut = cut - 1 end
 	return cut
 end
+ns.WholeLetters = Whole
 
 -- No colour codes, links or odd characters, and at most MAX bytes.
 function ns.CleanNote(s)
@@ -342,6 +343,8 @@ function ns.SaveNote(id, text)
 			ns.db.notesIn[id] = { from = Me(), v = ns.db.notes[id].v, t = text }
 		end
 		SendNote(id, true)
+		local now = ns.db.note.boss
+		if id == now or id == ns.RaidNoteId(ns.byId[now].raid) then ns.MrtSend(now) end
 	end
 	Changed(id)
 	return text
@@ -385,30 +388,33 @@ function ns.SendNoteIndex()
 	Changed()
 end
 
--- Everyone's note turns to this boss, and the planner learns who has it. A ready check does it too.
-function ns.ShowToRaid(id)
+-- Everyone's note turns to this boss, and the planner learns who has it. A ready check does it too (auto).
+function ns.ShowToRaid(id, auto)
 	local _, from, v = ns.NoteFor(id)
 	if not IsInGroup() or from ~= Me() then return end
 	answers[id] = {}
 	ns.SetNoteBoss(id)
 	net.Drop("C~")
 	net.Queue(("C~%s~%x"):format(id, v), 1)
+	ns.MrtSend(id, auto)
 	Changed(id)
 end
 
--- Who has your note for id: how many, out of how many, and the names of the rest with why. Nil when it wasn't sent yet.
+-- Who has your note for id: how many, out of how many, the names of the rest with why, and how many more were sent it through
+-- Method Raid Tools, which doesn't confirm. Nil when it wasn't sent yet.
 function ns.WhoHas(id)
 	local own = ns.db.notes[id]
 	if not (IsInGroup() and own and answers[id]) then return nil end
 	local have, total, missing, users = 0, 0, {}, {}
+	local through, names = ns.MrtHas(id)
 	for name in pairs(ns.users) do users[Short(name)] = true end
 	for name in pairs(ns.who) do
 		total = total + 1
 		if name == Short(Me()) or answers[id][name] == own.v then have = have + 1
-		else missing[#missing + 1] = name .. (users[name] and " (no answer yet)" or " (no addon)") end
+		elseif not names[name] then missing[#missing + 1] = name .. (users[name] and " (no answer yet)" or ns.MrtUser(name) and " (only MRT)" or " (no addon)") end
 	end
 	table.sort(missing)
-	return have, total, missing
+	return have, total, missing, through
 end
 
 function ns.NoteWaiting(id) return net.Waiting("N~" .. id .. "~") end
@@ -470,6 +476,19 @@ ns.onKind.N = function(who, planner, id, v, part, parts, text)
 	Changed(id)
 end
 
+-- A note a planner sent from Method Raid Tools (Mrt.lua).
+function ns.TakeNote(who, id, text)
+	local t, cur = ns.CleanNote(text), ns.db.notesIn[id]
+	if Trim(t) == "" then t = "" end
+	if not Beats(who, id) then
+		if Leader("player") and t ~= "" and t ~= cur.t then ns.db.offers[id] = { from = who, v = GetServerTime(), t = t }; Changed(id) end
+		return
+	end
+	ns.db.notesIn[id] = { from = who, v = GetServerTime(), t = t, mrt = true }
+	if t ~= "" and not ns.HasMrt() then FirstNote() end   -- with MRT here, it already shows it
+	Changed(id)
+end
+
 ns.onKind.I = function(who, planner, raid, general, list)
 	if not (planner and raid and ns.raidById[raid]) then return end
 	local theirs, want = { [ns.RaidNoteId(raid)] = tonumber(general or "", 16) }, {}
@@ -477,8 +496,8 @@ ns.onKind.I = function(who, planner, raid, general, list)
 	for _, id in ipairs(Order(raid)) do
 		local cur, v = ns.db.notesIn[id], theirs[id]
 		if v and v > 0 then
-			if Beats(who, id) and not (cur and cur.from == who and cur.v == v) then want[#want + 1] = id end
-		elseif cur and cur.from == who then
+			if Beats(who, id) and not (cur and cur.from == who and (cur.v == v or cur.mrt and cur.v > v)) then want[#want + 1] = id end
+		elseif cur and cur.from == who and not cur.mrt then
 			ns.db.notesIn[id] = nil   -- they no longer have one
 			Changed(id)
 		end
@@ -609,5 +628,5 @@ events:RegisterEvent("READY_CHECK")
 events:SetScript("OnEvent", function()
 	if not ns.db or ns.InFight() then return end
 	local id = ns.Boss().id
-	if ns.CanPlan() and select(2, ns.NoteFor(id)) == Me() then ns.ShowToRaid(id) end
+	if ns.CanPlan() and select(2, ns.NoteFor(id)) == Me() then ns.ShowToRaid(id, true) end
 end)

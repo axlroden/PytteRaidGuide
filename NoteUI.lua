@@ -446,11 +446,12 @@ local function Status()
 	if theirs then return "The raid sees " .. Short(from) .. "'s note." end
 	if not (own and own.t ~= "") then return "Nothing for " .. ns.NoteName(id) .. " yet. With no note, nothing shows on anyone's screen." end
 	if ns.NoteWaiting(id) then return ns.InFight() and "It goes out after the fight." or "Sending..." end
-	local have, total, missing = ns.WhoHas(id)
+	local have, total, missing, through = ns.WhoHas(id)
 	if not have then return "Saved. Press Show to the raid to see who has it." end
-	if #missing == 0 then return "|cff8cf0bdEveryone has it.|r" end
+	local more = through > 0 and (" Sent to " .. through .. " more with Method Raid Tools.") or ""
+	if #missing == 0 then return through > 0 and ("|cff8cf0bdSent.|r " .. have .. " of " .. total .. " have it." .. more) or "|cff8cf0bdEveryone has it.|r" end
 	local names = table.concat(missing, ", ", 1, math.min(5, #missing)) .. (#missing > 5 and (" and " .. #missing - 5 .. " more") or "")
-	return "|cff8cf0bdSent.|r " .. have .. " of " .. total .. " have it. Missing: " .. names .. "."
+	return "|cff8cf0bdSent.|r " .. have .. " of " .. total .. " have it." .. more .. " Missing: " .. names .. "."
 end
 
 -- Called by the window to fill its Notes page, w by h.

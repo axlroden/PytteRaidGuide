@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Raid notes work with Method Raid Tools. People who have that and not this addon get your note in their MRT window: the boss's note with the whole raid's note under it, with names filled in and times counting down.
+- A note the raid leader or an assistant sends from Method Raid Tools shows up here too, on the boss they picked.
+- Without Method Raid Tools installed, its note commands work here: `/rt note`, `/rt editnote`, `/rt note set <boss>` and `/rt note timer` (also as `/mrt`, `/ert` and `/exrt`).
+
 ## 1.0.4
 
 - New addon icon and minimap button: Onyxia, up close.

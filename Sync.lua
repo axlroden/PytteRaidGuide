@@ -7,7 +7,7 @@
 -- Messages (prefix PytteRG, fields split by ~):
 --   R~<version>                        I just joined (or reloaded): planners, send me your plans
 --   H~<version>                        hello back, so planners can count who has the addon
---   N I Q C A                          raid notes, see Notes.lua
+--   N I Q C A                          raid notes, see Notes.lua (and Mrt.lua for Method Raid Tools)
 --   P~<boss>~<stamp>~<part>~<parts>~t1=Name;h2=Name;@2t1=120,45   one boss's plan (names and moved
 --                                  spots), split into parts if long
 -- Forever blocks addon messages during boss fights; anything queued then waits until it's over.
@@ -56,41 +56,47 @@ end
 -------------------------------------------------------------------------------
 --  Sending, paced under the game's limit (about 10 at once, then 1 a second)
 -------------------------------------------------------------------------------
-local queue, bucket, last, wait = {}, 8, 0, 0
-local pump = CreateFrame("Frame")
-pump:Hide()
-pump:SetScript("OnUpdate", function(self, elapsed)
-	wait = wait - elapsed
-	if wait > 0 then return end
-	local now = GetTime()
-	bucket = math.min(8, bucket + (now - last))
-	last = now
-	if #queue == 0 then self:Hide() return end
-	local channel = Channel()
-	if not channel then wipe(queue); self:Hide() return end
-	if bucket < 1 or Lockdown() then wait = 1 return end
-	local result = SendAddon(PREFIX, queue[1], channel)
-	if RETRY[result] then wait = 2 return end
-	table.remove(queue, 1)   -- sent, or failed for a reason retrying won't fix
-	bucket = bucket - 1
-	wait = 0.1
-end)
-
-local function Queue(msg, at)
-	table.insert(queue, at or #queue + 1, msg)
-	pump:Show()
-end
-
--- For Notes.lua, which sends through the same queue.
-ns.onKind = {}
-ns.net = {
-	Queue = Queue,
-	Is = Is,
-	Drop = function(head) for i = #queue, 1, -1 do if queue[i]:sub(1, #head) == head then table.remove(queue, i) end end end,
-	Waiting = function(head)
+-- One queue per prefix, as the game counts each on its own. Returns Queue(msg, at), Drop(head), Waiting(head) and the list itself.
+local function NewQueue(prefix)
+	local queue, bucket, last, wait = {}, 8, 0, 0
+	local pump = CreateFrame("Frame")
+	pump:Hide()
+	pump:SetScript("OnUpdate", function(self, elapsed)
+		wait = wait - elapsed
+		if wait > 0 then return end
+		local now = GetTime()
+		bucket = math.min(8, bucket + (now - last))
+		last = now
+		if #queue == 0 then self:Hide() return end
+		local channel = Channel()
+		if not channel then wipe(queue); self:Hide() return end
+		if bucket < 1 or Lockdown() then wait = 1 return end
+		local result = SendAddon(prefix, queue[1], channel)
+		if RETRY[result] then wait = 2 return end
+		table.remove(queue, 1)   -- sent, or failed for a reason retrying won't fix
+		bucket = bucket - 1
+		wait = 0.1
+	end)
+	return function(msg, at)
+		table.insert(queue, at or #queue + 1, msg)
+		pump:Show()
+	end, function(head)
+		for i = #queue, 1, -1 do if queue[i]:sub(1, #head) == head then table.remove(queue, i) end end
+	end, function(head)
 		for _, m in ipairs(queue) do if m:sub(1, #head) == head then return true end end
 		return false
-	end,
+	end, queue
+end
+local Queue, Drop, Waiting, queue = NewQueue(PREFIX)
+
+-- For Notes.lua, which sends through the same queue, and Mrt.lua, which has its own.
+ns.onKind = {}
+ns.net = {
+	NewQueue = NewQueue,
+	Queue = Queue,
+	Drop = Drop,
+	Waiting = Waiting,
+	Is = Is,
 	Here = function(name)   -- whether name is in the group, as far as the game tells
 		local raid, party = UnitInRaid(name), UnitInParty(name)
 		return issecret(raid) or issecret(party) or raid ~= nil or party == true

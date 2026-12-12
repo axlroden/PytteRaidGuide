@@ -21,6 +21,7 @@ Core.lua
 Sync.lua
 Layout.lua
 Notes.lua
+Mrt.lua
 UI.lua
 NoteUI.lua
 Launcher.lua

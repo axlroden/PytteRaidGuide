@@ -164,6 +164,7 @@ events:SetScript("OnEvent", function(self, event, ...)
 		if ns.SetupMinimap then ns.SetupMinimap() end
 		ns.NoteLogin()
 		if ns.SetupNote then ns.SetupNote() end
+		ns.SetupMrt()   -- every other addon is loaded by now
 		ns.UpdateRoster()
 	elseif event == "ENCOUNTER_START" then
 		local id, name = ...
