@@ -1,4 +1,4 @@
--- Pytte Raid Guide: the window. Boss list on the left; Fight (diagram + guide), Loot and Tier set tabs.
+-- Pytte Raid Guide: the window. Boss list on the left; Fight (diagram + guide), Loot and Tier set tabs (Notes: NoteUI.lua, Raid map: RaidMap.lua).
 -- Looks like the other Pytte addons and follows NaowhForever's live theme when it's loaded.
 local ADDON, ns = ...
 
@@ -1007,7 +1007,7 @@ local function ShowTab(name)
 	ns.db.tab = name
 	for k, f in pairs(panes) do f:SetShown(k == name) end
 	for k, btn in pairs(tabButtons) do btn:Mark(k == name) end
-	if name == "notes" then ns.RefreshNotes() end
+	if name == "notes" then ns.RefreshNotes() elseif name == "map" then ns.RefreshMap() end
 end
 
 function ns.Refresh()
@@ -1135,7 +1135,7 @@ local function Build()
 	bringText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -5)
 	local post = Button(win, "Post plan to raid", 140, function() ns.Post(ns.Boss()) end)
 	post:SetPoint("TOPRIGHT", -PAD, -HEADER)
-	for i, t in ipairs({ { "fight", "Fight" }, { "loot", "Loot" }, { "tier", "Tier set" }, { "notes", "Notes" } }) do
+	for i, t in ipairs({ { "fight", "Fight" }, { "loot", "Loot" }, { "tier", "Tier set" }, { "notes", "Notes" }, { "map", "Raid map" } }) do
 		local btn = Button(win, t[2], 86, function() ShowTab(t[1]) end, 28)
 		btn:SetPoint("TOPLEFT", MAIN_X + (i - 1) * 92, -HEADER - 70)
 		tabButtons[t[1]] = btn
@@ -1257,6 +1257,8 @@ local function Build()
 	Linkable(tierScroll.child)
 
 	ns.BuildNotes(Pane("notes"), MAIN_W, H - HEADER - 104 - PAD - 30)
+	ns.kit.BossFrame, ns.kit.CIRCLE = BossFrame, CIRCLE
+	ns.BuildMap(Pane("map"))
 
 	-- footer settings
 	local toggles = {}

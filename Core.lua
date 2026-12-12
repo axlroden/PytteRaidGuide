@@ -191,6 +191,7 @@ SLASH_PYTTERAIDGUIDE1, SLASH_PYTTERAIDGUIDE2 = "/raidguide", "/prg"
 SlashCmdList.PYTTERAIDGUIDE = function(msg)
 	msg = strtrim(msg or ""):lower()
 	if msg == "" then ns.Toggle() return end
+	if msg == "map" then ns.Select(ns.Boss().id, "map"); ns.Show() return end
 	if msg == "import" or msg == "export" then ns.Show(); ns.ShowText() return end
 	if msg == "note" or msg == "note lock" then ns.NoteCommand(msg == "note lock") return end
 	if msg == "post" then ns.Post(ns.Boss()) return end
@@ -201,5 +202,5 @@ SlashCmdList.PYTTERAIDGUIDE = function(msg)
 			return
 		end
 	end
-	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg post sends its plan to the group, /prg import loads or copies raid plans, /prg note shows or hides the raid note.")
+	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg map shows the raid from above, /prg post sends its plan to the group, /prg import loads or copies raid plans, /prg note shows or hides the raid note.")
 end

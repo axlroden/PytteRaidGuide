@@ -6,6 +6,7 @@ The same guides are on the web at [raids.axlrod.dk](https://raids.axlrod.dk), wi
 
 - **Fight:** a diagram of each stage of the fight on the real boss room seen from above (click a stage and the markers move to it), plus the plan, what each role does, what wipes you, timings, what to bring and which bonus gear works there.
 - **Loot:** every drop with its chance, filtered to your class and spec. Hover for the game's tooltip, Shift-click to link it, Ctrl-click to try it on.
+- **Raid map:** the whole raid from above, on the game's own map art, with every boss where they stand. Click one to open its guide (`/prg map`).
 - **Tier set:** your Tier 1 pieces, set bonuses and where each token drops.
 
 **Raid notes:** the Notes tab holds a note per boss, one for the whole raid, and a private one. Write plain lines such as `0:45 every 60 Healers: dispel the roots`: times count down in the fight, and a line lights up for whoever it names (a player, role, class, raid group or marker like `{t2}`). The leader or an assistant saves it and everyone with the addon gets it; people who join late fetch what they miss. `/prg note` shows or hides the note on screen, `/prg note lock` locks or unlocks it.

@@ -24,4 +24,5 @@ Notes.lua
 Mrt.lua
 UI.lua
 NoteUI.lua
+RaidMap.lua
 Launcher.lua
