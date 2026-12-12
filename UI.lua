@@ -36,8 +36,8 @@ local function Fill(parent, key, alpha, layer)
 	return tex
 end
 
-local function Border(parent, layer)
-	local edges = {}
+local function Border(parent, layer, edges)
+	edges = edges or {}
 	for i = 1, 4 do
 		edges[i] = parent:CreateTexture(nil, layer or "BORDER")
 		if i <= 2 then edges[i]:SetHeight(1) else edges[i]:SetWidth(1) end
@@ -258,6 +258,7 @@ local function MarkerSize(raid) return raid == "onyxia" and 20 or raid == "hyjal
 
 -- Role icons are our own: the game's are blurry at marker size. role_t.png for markers, role_t_s.png (half size) for lines of text.
 local function RoleIcon(g, size) return "|T" .. MEDIA .. "role_" .. g .. "_s.png:" .. size .. ":" .. size .. "|t" end
+ns.kit = { Color = Color, Fill = Fill, Border = Border, Text = Text, Button = Button, Toggle = Toggle, Scroller = Scroller, RoleIcon = RoleIcon }   -- for NoteUI.lua
 
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local function Disc(parent, inset, r, g, b, layer, sub)
@@ -890,6 +891,7 @@ local planText, planButtons = nil, {}
 
 -- Marker names, and the line under the diagram that says whose plan it is.
 function ns.RefreshNames()
+	if ns.NotesChanged then ns.NotesChanged() end   -- a note shows the plan's names
 	for _, m in ipairs(markers) do
 		if m:IsShown() and m.g then m.name:SetText(ns.NameFor(m.g, m.n) or "") end
 	end
@@ -1005,6 +1007,7 @@ local function ShowTab(name)
 	ns.db.tab = name
 	for k, f in pairs(panes) do f:SetShown(k == name) end
 	for k, btn in pairs(tabButtons) do btn:Mark(k == name) end
+	if name == "notes" then ns.RefreshNotes() end
 end
 
 function ns.Refresh()
@@ -1113,7 +1116,7 @@ local function Build()
 	bringText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -5)
 	local post = Button(win, "Post plan to raid", 140, function() ns.Post(ns.Boss()) end)
 	post:SetPoint("TOPRIGHT", -PAD, -HEADER)
-	for i, t in ipairs({ { "fight", "Fight" }, { "loot", "Loot" }, { "tier", "Tier set" } }) do
+	for i, t in ipairs({ { "fight", "Fight" }, { "loot", "Loot" }, { "tier", "Tier set" }, { "notes", "Notes" } }) do
 		local btn = Button(win, t[2], 86, function() ShowTab(t[1]) end, 28)
 		btn:SetPoint("TOPLEFT", MAIN_X + (i - 1) * 92, -HEADER - 70)
 		tabButtons[t[1]] = btn
@@ -1234,13 +1237,19 @@ local function Build()
 	tierScroll.body:SetSpacing(2)
 	Linkable(tierScroll.child)
 
+	ns.BuildNotes(Pane("notes"), MAIN_W, H - HEADER - 104 - PAD - 30)
+
 	-- footer settings
+	local toggles = {}
+	function ns.RefreshFooter() for _, tg in ipairs(toggles) do tg:Refresh() end end
 	local x = PAD
 	for _, t in ipairs({
 		{ "Raid names on the markers", function() return ns.db.names end, function(on) ns.db.names = on; ns.RefreshNames() end },
 		{ "Minimap button", function() return not ns.db.minimap.hide end, function(on) if ns.ShowMinimap then ns.ShowMinimap(on) end end },
+		{ "Raid note on screen", function() return ns.db.note.on == true end, function(on) ns.db.note.on = on; ns.NotesChanged() end },
 	}) do
 		local tg = Toggle(win, t[1], t[2], t[3])
+		toggles[#toggles + 1] = tg
 		tg:SetPoint("BOTTOMLEFT", x, PAD - 2)
 		x = x + tg:GetWidth() + 22
 	end
@@ -1260,7 +1269,7 @@ function ns.ShowText()
 		tinsert(UISpecialFrames, "PytteRaidGuideTextFrame")
 		local title = Text(f, 16, "fg")
 		title:SetPoint("TOPLEFT", 14, -12)
-		title:SetText("Import or export raid plans")
+		title:SetText("Import or export raid plans and notes")
 		local help = Text(f, 12, "muted")
 		help:SetPoint("TOPLEFT", 14, -36)
 		help:SetWidth(490)
@@ -1300,7 +1309,7 @@ function ns.ShowText()
 	end
 	local raid = ns.Boss().raid
 	local text = ns.Export(raid)
-	textBox.help:SetText((text ~= "" and "These are your " .. ns.raidById[raid].name .. " plans: press Ctrl+C to copy them. " or "") .. "To load a plan, paste its text here with Ctrl+V and press Load this plan.")
+	textBox.help:SetText((text ~= "" and "These are your " .. ns.raidById[raid].name .. " plans and notes: press Ctrl+C to copy them. " or "") .. "To load a plan, paste its text here with Ctrl+V and press Load this plan.")
 	textBox.box:SetText(text)
 	textBox:Show()
 	textBox.box:SetFocus()

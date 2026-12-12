@@ -7,6 +7,7 @@
 -- Messages (prefix PytteRG, fields split by ~):
 --   R~<version>                        I just joined (or reloaded): planners, send me your plans
 --   H~<version>                        hello back, so planners can count who has the addon
+--   N I Q C A                          raid notes, see Notes.lua
 --   P~<boss>~<stamp>~<part>~<parts>~t1=Name;h2=Name;@2t1=120,45   one boss's plan (names and moved
 --                                  spots), split into parts if long
 -- Forever blocks addon messages during boss fights; anything queued then waits until it's over.
@@ -80,6 +81,22 @@ local function Queue(msg, at)
 	pump:Show()
 end
 
+-- For Notes.lua, which sends through the same queue.
+ns.onKind = {}
+ns.net = {
+	Queue = Queue,
+	Is = Is,
+	Drop = function(head) for i = #queue, 1, -1 do if queue[i]:sub(1, #head) == head then table.remove(queue, i) end end end,
+	Waiting = function(head)
+		for _, m in ipairs(queue) do if m:sub(1, #head) == head then return true end end
+		return false
+	end,
+	Here = function(name)   -- whether name is in the group, as far as the game tells
+		local raid, party = UnitInRaid(name), UnitInParty(name)
+		return issecret(raid) or issecret(party) or raid ~= nil or party == true
+	end,
+}
+
 -- edited: the plan just changed, so it goes first and replaces what was waiting. Otherwise it waits its turn, and a plan
 -- already waiting in full stays where it is: else every new joiner would put the last bosses back at the end of the line.
 local function SendPlan(bossId, edited)
@@ -125,7 +142,7 @@ local sendAllAt
 local function ScheduleSendAll()
 	if sendAllAt then return end
 	sendAllAt = true
-	C_Timer.After(2, function() sendAllAt = nil; ns.SendAllPlans() end)
+	C_Timer.After(2, function() sendAllAt = nil; ns.SendAllPlans(); ns.SendNoteIndex() end)
 end
 
 local dirty = {}
@@ -225,9 +242,13 @@ function ns.Export(raid)
 	for _, b in ipairs(ns.BossesOf(raid)) do
 		local parts = {}
 		for k, v in pairs(ns.PlanFor(b.id) or {}) do parts[#parts + 1] = k .. "=" .. v end
+		local note = ns.NoteFor(b.id)
+		if note then parts[#parts + 1] = "n=" .. ns.EncodeNote(note) end
 		table.sort(parts)
 		if #parts > 0 then out = out .. "!" .. b.id .. "!" .. table.concat(parts, ";") end
 	end
+	local general = ns.NoteFor(ns.RaidNoteId(raid))
+	if general then out = out .. "!" .. ns.RaidNoteId(raid) .. "!n=" .. ns.EncodeNote(general) end
 	return out ~= "PRG1" and out or ""
 end
 
@@ -238,19 +259,23 @@ function ns.Import(text)
 	if fields[1] ~= "PRG1" then return nil, "That isn't a plan. It should start with PRG1." end
 	local n, first = 0, nil
 	for i = 2, #fields - 1, 2 do
-		local b = ns.byId[fields[i]]
-		if b then
-			local plan = {}
+		local id = fields[i]
+		local b, raid = ns.byId[id], id:match("^raid%-(%a+)$")   -- "raid-hyjal" holds only the raid's own note
+		if b or (raid and ns.raidById[raid]) then
+			local plan, note = {}, nil
 			for entry in fields[i + 1]:gmatch("[^;]+") do
 				local key, value = entry:match("^([^=]+)=(.+)$")
 				value = value and value:gsub("[~|%c]", "")
-				if key and ValidKey(key) and value ~= "" and #value <= 90 and (key:sub(1, 1) ~= "*" or value:match("^[1-8]$")) then plan[key] = value end
+				if key == "n" then note = ns.DecodeNote(value)
+				elseif b and key and ValidKey(key) and value ~= "" and #value <= 90 and (key:sub(1, 1) ~= "*" or value:match("^[1-8]$")) then plan[key] = value end
 			end
 			if next(plan) then
 				ns.db.plans[b.id] = plan
 				Changed(b.id)
-				n, first = n + 1, first or b.id
 			end
+			-- a text with only a note leaves the names alone, and one without a note leaves your note alone
+			if note and note ~= "" then ns.SaveNote(id, note) end
+			if next(plan) or (note and note ~= "") then n, first = n + 1, first or (b and id) or ns.BossesOf(raid)[1].id end
 		end
 	end
 	if n == 0 then return nil, "There are no plans for these raids in that text." end
@@ -290,7 +315,11 @@ local function Receive(text, sender)
 	local who = Ambiguate(sender, "none")
 	if who == Me() then return end
 	local kind, a, b, c, d, e = strsplit("~", text, 6)
-	ns.users[who] = true
+	ns.users[who] = (kind == "R" or kind == "H") and a or ns.users[who] or true
+	if ns.onKind[kind] then
+		ns.onKind[kind](who, Is(UnitIsGroupLeader, who) or Is(UnitIsGroupAssistant, who), a, b, c, d, e)
+		return
+	end
 	if kind == "R" then
 		if ns.CanPlan() then ScheduleSendAll() end
 		Hello()
@@ -353,12 +382,14 @@ events:SetScript("OnEvent", function(_, event, ...)
 	elseif IsInGroup() and not inGroup then
 		inGroup = true
 		if started then wipe(ns.db.received) else DropStrangers() end   -- a new group starts clean; its planners send theirs
+		ns.NotesGroup(started and "new" or "reload")
 		Queue("R~" .. VERSION)
 		if Is(UnitIsGroupLeader, "player") then ScheduleSendAll() end
 	elseif not IsInGroup() and inGroup then
 		inGroup = false
 		wipe(ns.users)
 		wipe(ns.db.received)   -- plans from the old group's leader
+		ns.NotesGroup("left")
 	end
 	started = true
 	if ns.RefreshNames then ns.RefreshNames() end

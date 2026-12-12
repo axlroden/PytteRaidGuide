@@ -20,5 +20,7 @@ Data.lua
 Core.lua
 Sync.lua
 Layout.lua
+Notes.lua
 UI.lua
+NoteUI.lua
 Launcher.lua

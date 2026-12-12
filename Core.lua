@@ -3,7 +3,10 @@
 local ADDON, ns = ...
 
 local DEFAULTS = { raid = "hyjal", boss = "bandalar", tab = "fight", spec = false, names = true, minimap = { hide = false },
-	plans = {}, planVer = {}, received = {}, seen = {} }
+	plans = {}, planVer = {}, received = {}, seen = {},
+	-- raid notes: what you wrote, what the group sees, assistants' notes for the leader, unsaved text, your private notes
+	notes = {}, notesIn = {}, offers = {}, draft = {}, mine = {},
+	note = { locked = true, w = 260, size = 13, alpha = 0.6, only = false, role = "auto", where = "raid", boss = "bandalar" } }
 local INSTANCE_RAID = { ["Hyjal Summit"] = "hyjal", ["The Barrow Deeps"] = "barrow", ["Barrow Deeps"] = "barrow", ["Onyxia's Lair"] = "onyxia" }
 local issecret = issecretvalue or function() return false end
 
@@ -33,6 +36,7 @@ function ns.Select(id, tab)
 	if not b then return end
 	ns.db.boss, ns.db.raid = b.id, b.raid
 	if tab then ns.db.tab = tab end
+	ns.SetNoteBoss(b.id)
 	if ns.Refresh then ns.Refresh() end
 end
 
@@ -56,8 +60,9 @@ end
 -------------------------------------------------------------------------------
 local MELEE = { WARRIOR = true, ROGUE = true, PALADIN = true }
 local roster = { t = {}, h = {}, m = {}, r = {} }
+ns.who = {}   -- everyone in the group: short name -> { class, group, g }
 
-local function Add(unit)
+local function Add(unit, group)
 	if not UnitExists(unit) then return end
 	local name, role, class = UnitName(unit), UnitGroupRolesAssigned(unit), select(2, UnitClass(unit))
 	if issecret(name) or issecret(role) or issecret(class) or not name then return end
@@ -65,18 +70,24 @@ local function Add(unit)
 	local list = roster[g]
 	name = Ambiguate(name, "short")
 	list[#list + 1] = name
-	if IsInGroup() then ns.db.seen[name] = { g = g, t = time() } end   -- for planning before people join
+	ns.who[name] = { class = class, group = group or 1, g = g }
+	if IsInGroup() then ns.db.seen[name] = { g = g, t = time(), class = class } end   -- for planning before people join
 end
 
 function ns.UpdateRoster()
 	for _, list in pairs(roster) do wipe(list) end
+	wipe(ns.who)
 	if IsInRaid() then
-		for i = 1, GetNumGroupMembers() do Add("raid" .. i) end
+		for i = 1, GetNumGroupMembers() do
+			local group = select(3, GetRaidRosterInfo(i))
+			Add("raid" .. i, not issecret(group) and group or 1)
+		end
 	else
 		Add("player")
 		for i = 1, 4 do Add("party" .. i) end
 	end
 	if ns.RefreshNames then ns.RefreshNames() end
+	if ns.NotesChanged then ns.NotesChanged() end
 end
 
 -- The group by role, for the leader's pick list.
@@ -144,18 +155,24 @@ events:SetScript("OnEvent", function(self, event, ...)
 		self:UnregisterEvent("ADDON_LOADED")
 		self:RegisterEvent("PLAYER_LOGIN")
 		self:RegisterEvent("ENCOUNTER_START")
+		self:RegisterEvent("ENCOUNTER_END")
 		self:RegisterEvent("GROUP_ROSTER_UPDATE")
 		self:RegisterEvent("PLAYER_ROLES_ASSIGNED")
 		self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 	elseif event == "PLAYER_LOGIN" then
 		if ns.SetupMinimap then ns.SetupMinimap() end
+		ns.NoteLogin()
+		if ns.SetupNote then ns.SetupNote() end
 		ns.UpdateRoster()
 	elseif event == "ENCOUNTER_START" then
 		local id, name = ...
 		local b = (not issecret(id) and ns.byEncounter[id]) or (type(name) == "string" and not issecret(name) and ns.byName[name:lower()])
 		if b then
 			ns.Select(b.id, "fight")   -- only picks the boss; never pops the window open mid-pull
+			ns.NotePull(b.id)
 		end
+	elseif event == "ENCOUNTER_END" then
+		ns.NoteEnd()
 	elseif event == "ZONE_CHANGED_NEW_AREA" then
 		local zone = GetInstanceInfo()
 		local raid = not issecret(zone) and INSTANCE_RAID[zone]
@@ -173,6 +190,7 @@ SlashCmdList.PYTTERAIDGUIDE = function(msg)
 	msg = strtrim(msg or ""):lower()
 	if msg == "" then ns.Toggle() return end
 	if msg == "import" or msg == "export" then ns.Show(); ns.ShowText() return end
+	if msg == "note" or msg == "note lock" then ns.NoteCommand(msg == "note lock") return end
 	if msg == "post" then ns.Post(ns.Boss()) return end
 	for _, b in ipairs(ns.BOSSES) do
 		if b.id == msg or b.name:lower():find(msg, 1, true) then
@@ -181,5 +199,5 @@ SlashCmdList.PYTTERAIDGUIDE = function(msg)
 			return
 		end
 	end
-	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg post sends its plan to the group, /prg import loads or copies raid plans.")
+	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg post sends its plan to the group, /prg import loads or copies raid plans, /prg note shows or hides the raid note.")
 end
