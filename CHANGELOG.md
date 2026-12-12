@@ -11,6 +11,8 @@
 - The boss's head at the top is live: the real model, moving.
 - Plans can be loaded and copied as text (`/prg import`, or Import / export under the diagram). They can hold drawings too: raid markers, arrows, circles with their size in yards, and words. The group sees them.
 - New lighting on every boss room.
+- Barrow Deeps guides updated after the 10 December nerfs: Amethrax moves along the wall around his crystals, Elder Tangleclaw is tanked in the middle of a ring, and more on tank swaps, webs, Tears and green pools.
+- Circles with a distance in yards are drawn to scale.
 - Fixed: a reload in a group no longer loses the leader's plan, also during a boss fight.
 - Fixed: plans for the last bosses could arrive late while a raid was filling up. The boss on screen now goes first.
 
