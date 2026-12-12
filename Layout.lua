@@ -3,7 +3,8 @@
 -- A stage's drawn things are separate pieces (scene.fx in Data.lua): danger zones, adds, arrows, words. Each of their points can
 -- follow something ("tie"): b1 the boss, f3 the third piece, t1 a tank. Tanks and melee follow the boss or add they stand on.
 -- The plan keeps a moved piece as offsets ("@2f3" = "10,-5": stage 2, piece 3, how far each point moved, then its sizes), so it
--- still follows its boss. "x" hides it. Coordinates are the diagrams' 400x300, y down.
+-- still follows its boss. "x" hides it. "*mave" = "8" is a raid mark on a target for the whole fight; "*2f3" = "8" is one on just that
+-- piece, where a stage has several alike. Coordinates are the diagrams' 400x300, y down.
 local _, ns = ...
 
 local atan2, cos, sin, sqrt, floor, max, min, pi = math.atan2, math.cos, math.sin, math.sqrt, math.floor, math.max, math.min, math.pi
@@ -76,7 +77,11 @@ function ns.Layout(b, stage, plan)
 	for i, f in ipairs(sc.fx) do
 		local v = plan[st .. "f" .. i]
 		local o = Nums(v)
-		local r = { key = "f" .. i, k = f.k, c = f.c, s = f.s, w = f.w, up = f.up, p = {}, z = {}, gone = v == "x" }
+		local r = { key = "f" .. i, k = f.k, c = f.c, s = f.s, w = f.w, up = f.up, d = f.d, big = f.big, name = f.name, p = {}, z = {}, gone = v == "x" }
+		if f.k == "add" then
+			r.mkey = "*" .. (f.one or (stage .. "f" .. i))
+			r.mark = tonumber(plan[r.mkey])
+		end
 		for j = 1, #f.p / 2 do
 			local x, y = Moved(f.tie[j] or nil)
 			r.p[2 * j - 1] = f.p[2 * j - 1] + x + (o[2 * j - 1] or 0)
@@ -96,7 +101,8 @@ function ns.Layout(b, stage, plan)
 	end
 	table.sort(own, function(x, y) return x.n < y.n end)
 	for _, f in ipairs(own) do list[#list + 1] = f end
-	return { spot = spot, list = list, hidden = hidden, tie = tie }
+	local bossKey = sc.who and ("*" .. sc.who)
+	return { spot = spot, list = list, hidden = hidden, tie = tie, bossKey = bossKey, bossMark = bossKey and tonumber(plan[bossKey]) or nil }
 end
 
 local AREA = { cone = true, circ = true, rect = true, ring = true }
@@ -158,9 +164,9 @@ local function Inside(f, x, y)
 		for j = 1, #p / 2 - 1 do if ToLine(x, y, p[2 * j - 1], p[2 * j], p[2 * j + 1], p[2 * j + 2]) <= 7 then return true end end
 		return false
 	end
-	local wide = (f.k == "tx" or f.k == "word") and max(14, #(f.s or "") * 3.4) or 14
+	local wide = (f.k == "tx" or f.k == "word") and max(14, #(f.s or "") * 3.4) or (f.big and 20 or 14)
 	local up = (f.k == "tx" or f.k == "word") and 4 or 0   -- words stand on their point
-	return math.abs(x - p[1]) <= wide and math.abs(y - p[2] + up) <= 12
+	return math.abs(x - p[1]) <= wide and math.abs(y - p[2] + up) <= (f.big and 20 or f.d and 14 or 12)
 end
 
 -- What is under x, y: the piece and the grip, if it's on one. on = the key of the piece that shows its grips now.

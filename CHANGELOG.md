@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Every target in a fight has its own portrait on the map: the four Council druids, the Battalion commanders, both spiders, totems, Huntresses, Tears and more. Their live heads are side by side at the top.
+- Put a raid marker on any boss or add: click it on the map. The mark stays on that target through every stage, and the group sees it.
+- New enemy type and biome badges.
 - New tank, healer, melee and ranged icons, and a new ring around the boss portraits, drawn to stay sharp at every size.
 - Fixed: the minimap button was black. It also has its own icon now, which is easier to see at that size.
 

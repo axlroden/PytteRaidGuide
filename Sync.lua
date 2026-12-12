@@ -160,8 +160,8 @@ end
 -- diagrams' 400x300 coordinates). "@2f3" = "10,-5" is a moved piece of the guide's drawing, "x" a hidden one (see Layout.lua).
 -- All travel in the same messages.
 -- "#2x1" = a drawing on stage 2: "s8,200,40" raid marker, "cr,x,y,radius" circle, "ag,x,y,x2,y2" arrow, "w,x,y,words" text.
-local function IsSpot(key) return key:sub(1, 1) == "@" or key:sub(1, 1) == "#" end   -- anything that isn't a name
-local function ValidKey(key) return key:match("^%a%d+$") or key:match("^@%d+%a%d+$") or key:match("^#%d+x%d+$") end
+local function IsSpot(key) return key:find("^[@#*]") ~= nil end   -- anything that isn't a name
+local function ValidKey(key) return key:match("^%a%d+$") or key:match("^@%d+%a%d+$") or key:match("^#%d+x%d+$") or key:match("^%*%w+$") end
 
 -- Put name on slot ("t1", "h2" ...); nil clears it. A name stands on one marker per boss.
 function ns.Assign(bossId, slot, name)
@@ -178,6 +178,15 @@ function ns.Edit(bossId, changes)
 	local plan = Editable(bossId)
 	for k, v in pairs(changes) do plan[k] = v or nil end
 	Changed(bossId)
+end
+
+-- Raid mark n (1 to 8) on target key ("*mave"), or nil to take it off. Each mark is on one target at a time, as in the game.
+function ns.Mark(bossId, key, n)
+	local changes = { [key] = n and tostring(n) or false }
+	for k, v in pairs(ns.PlanFor(bossId) or {}) do
+		if n and k:sub(1, 1) == "*" and k ~= key and v == tostring(n) then changes[k] = false end
+	end
+	ns.Edit(bossId, changes)
 end
 
 -- A free key for a new drawing on a stage.
@@ -235,7 +244,7 @@ function ns.Import(text)
 			for entry in fields[i + 1]:gmatch("[^;]+") do
 				local key, value = entry:match("^([^=]+)=(.+)$")
 				value = value and value:gsub("[~|%c]", "")
-				if key and ValidKey(key) and value ~= "" and #value <= 90 then plan[key] = value end
+				if key and ValidKey(key) and value ~= "" and #value <= 90 and (key:sub(1, 1) ~= "*" or value:match("^[1-8]$")) then plan[key] = value end
 			end
 			if next(plan) then
 				ns.db.plans[b.id] = plan

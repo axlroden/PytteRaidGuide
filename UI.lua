@@ -293,7 +293,10 @@ local function LiveHead(parent, size)
 	end
 	if model:HasScript("OnModelLoaded") then model:SetScript("OnModelLoaded", Aim) end   -- the camera only sticks once the model is there
 	model:SetScript("OnShow", function() if f.boss then model:SetDisplayInfo(f.boss.display); Aim() end end)
-	function f:SetBoss(b)
+	f:EnableMouse(true)
+	f:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(self.boss and self.boss.name); GameTooltip:Show() end)
+	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	function f:SetBoss(b)   -- a boss, or one of a fight's team
 		if self.boss == b then return end
 		self.boss = b
 		edge(nil, Hex(ns.raidById[b.raid].color))
@@ -310,6 +313,10 @@ local function BossFrame(parent, size)
 	local w = size * 0.08   -- the face reaches just under the ring
 	Disc(f, w, 0.04, 0.08, 0.1, "ARTWORK", 1)
 	local ring = f:CreateTexture(nil, "ARTWORK", nil, 3)
+	f.mark = f:CreateTexture(nil, "OVERLAY")   -- its raid mark, sitting on the top edge
+	f.mark:SetSize(22, 22)
+	f.mark:SetPoint("CENTER", f, "TOP", 0, 2)
+	f.mark:Hide()
 	ring:SetAllPoints()
 	ring:SetTexture(MEDIA .. (size > 40 and "ring.png" or "ring_s.png"))
 	local face = f:CreateTexture(nil, "ARTWORK", nil, 2)
@@ -319,9 +326,14 @@ local function BossFrame(parent, size)
 	round:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
 	round:SetAllPoints(face)
 	face:AddMaskTexture(round)
-	function f:SetBoss(b)
-		ring:SetVertexColor(Hex(ns.raidById[b.raid].color))
-		SetPortraitTextureFromCreatureDisplayID(face, b.display)
+	function f:SetFace(display, hex)   -- the game draws the portrait from the real model
+		ring:SetVertexColor(Hex(hex))
+		if self.display ~= display then self.display = display; SetPortraitTextureFromCreatureDisplayID(face, display) end
+	end
+	function f:SetBoss(b, display) self:SetFace(display or b.display, ns.raidById[b.raid].color) end
+	function f:SetMark(n)
+		self.mark:SetShown(n ~= nil)
+		if n then self.mark:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. n) end
 	end
 	return f
 end
@@ -496,6 +508,16 @@ StaticPopupDialogs[WORDS_POPUP] = {
 
 local INKS = { { "r", "Red" }, { "g", "Green" }, { "b", "Blue" } }
 local MARKS = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
+-- The "Raid marker" part of a target's menu.
+local function MarkMenu(root, bossId, key)
+	local now = (ns.PlanFor(bossId) or {})[key]
+	local marks = root:CreateButton("Raid marker")
+	for i = 8, 1, -1 do
+		marks:CreateRadio("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_" .. i .. ":16:16|t " .. MARKS[i], function() return now == tostring(i) end, function() ns.Mark(bossId, key, i) end)
+	end
+	marks:CreateRadio("None", function() return now == nil end, function() ns.Mark(bossId, key, nil) end)
+end
+
 local PIECE = { cone = "Breath", circ = "Circle", rect = "Lane", ar = "Arrow", curve = "Arrow", bolt = "Lightning", add = "Add", tx = "Words", mark = "Raid marker", ring = "Circle", arrow = "Arrow", word = "Words" }
 
 local function AddMenu(x, y)
@@ -529,7 +551,8 @@ local function PieceMenu(f)
 	local b, stage = ns.Boss(), step
 	local key = f.key:sub(1, 1) == "#" and f.key or ("@" .. stage .. f.key)
 	MenuUtil.CreateContextMenu(diagram, function(_, root)
-		root:CreateTitle(f.s and f.s ~= "" and f.s or PIECE[f.k])
+		root:CreateTitle(f.name or f.s and f.s ~= "" and f.s or PIECE[f.k])
+		if f.mkey then MarkMenu(root, b.id, f.mkey) end
 		if key == f.key then   -- a drawing of the plan
 			if f.k == "ring" or f.k == "arrow" then
 				for _, c in ipairs(INKS) do
@@ -580,7 +603,7 @@ local function Hover()
 	DrawPieces()
 	if not f then GameTooltip:Hide() return end
 	GameTooltip:SetOwner(diagram, "ANCHOR_CURSOR_RIGHT")
-	GameTooltip:AddLine(f.s and f.s ~= "" and f.s or PIECE[f.k])
+	GameTooltip:AddLine(f.name or f.s and f.s ~= "" and f.s or PIECE[f.k])
 	GameTooltip:AddLine(#ns.Grips(f) > 0 and "Drag to move it, pull a white dot to change its shape, click for more" or "Drag to move it, click for more", 0.55, 0.94, 0.74)
 	GameTooltip:Show()
 end
@@ -593,16 +616,16 @@ local function MakeBossMark()
 	Movable(bossMark, function(self)
 		local b = ns.Boss()
 		local key = "@" .. step .. "b1"
-		if not (ns.PlanFor(b.id) or {})[key] then return end
 		MenuUtil.CreateContextMenu(self, function(_, root)
-			root:CreateTitle(b.name)
-			root:CreateButton("Put it back where the guide has it", function() ns.Edit(b.id, { [key] = false }) end)
+			root:CreateTitle(self.who)
+			if shown.bossKey then MarkMenu(root, b.id, shown.bossKey) end
+			if (ns.PlanFor(b.id) or {})[key] then root:CreateButton("Put it back where the guide has it", function() ns.Edit(b.id, { [key] = false }) end) end
 		end)
 	end)
 	bossMark:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(ns.Boss().name)
-		if ns.CanPlan() then GameTooltip:AddLine("Drag to move the boss; what belongs to it comes along", 0.55, 0.94, 0.74) end
+		GameTooltip:AddLine(self.who)
+		if ns.CanPlan() then GameTooltip:AddLine("Drag to move it, and what belongs to it comes along. Click to put a raid marker on it", 0.55, 0.94, 0.74) end
 		GameTooltip:Show()
 	end)
 end
@@ -750,8 +773,17 @@ local DRAW = {
 	end,
 	bolt = function(_, p) for j = 1, #p - 2, 2 do Dashes("mid", p[j], p[j + 1], p[j + 2], p[j + 3], BOLT, 3) end end,
 	add = function(f, p)
-		Icon("mid", p[1], p[2], 29, MEDIA .. "add.png")
-		Words(Between(35, p[1], 365), p[2] + 24, f.s)
+		if f.d then
+			local size = f.big and 48 or 34
+			local t = Take("mid", f.big and "bigface" or "face", function(parent) return BossFrame(parent, size) end)
+			t:SetFace(f.d, f.big and ns.raidById[ns.Boss().raid].color or "d3a0ff")
+			t:SetMark(f.mark)
+			t:SetPoint("CENTER", diagram, "TOPLEFT", p[1] * SX, -p[2] * SY)
+		else
+			Icon("mid", p[1], p[2], 29, MEDIA .. "add.png")
+			if f.mark then Icon("high", p[1], p[2] - 15, 20, "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. f.mark) end
+		end
+		Words(Between(35, p[1], 365), p[2] + (f.d and (f.big and 32 or 26) or 24), f.s)
 	end,
 	tx = function(f, p, _, said) Words(p[1], p[2], f.s, said) end,
 	mark = function(f, p) Icon("high", p[1], p[2], 30, "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. (tonumber(f.kc:sub(2, 2)) or 8)) end,
@@ -782,6 +814,7 @@ function DrawPieces()
 		end
 	end
 	for _, p in pairs(pools) do p.n = 0 end
+	bossMark:SetMark(shown.bossMark)
 	local can = ns.CanPlan()
 	for _, f in ipairs(shown.list) do
 		if not f.gone then
@@ -816,7 +849,8 @@ local function ShowStage(i, instant)
 	local moves = {}
 	bossMark:SetShown(sc.b ~= nil)
 	if sc.b then
-		bossMark:SetBoss(b)
+		bossMark:SetBoss(b, sc.d)
+		bossMark.who = sc.whoName or b.name
 		local s = shown.spot.b1
 		if instant or not bossMark.x then Place(bossMark, s[1], s[2]) else moves[1] = { bossMark, bossMark.x, bossMark.y, s[1], s[2] } end
 	end
@@ -989,7 +1023,13 @@ function ns.Refresh()
 			btn:Mark(x.id == b.id)
 		end
 	end
-	emblem:SetBoss(b)
+	local team = b.team or { b }   -- everyone in the fight, side by side
+	for i, head in ipairs(emblem) do
+		head:SetShown(team[i] ~= nil)
+		if team[i] then head:SetBoss(team[i]) end
+	end
+	nameText:ClearAllPoints()
+	nameText:SetPoint("TOPLEFT", emblem[#team], "TOPRIGHT", 12, -6)
 	nameText:SetText(b.name)
 	subText:SetText("|cff" .. raid.color .. raid.name .. ", " .. b.wing .. "|r   " .. b.types .. "   " .. b.biomes)
 	bringText:SetText(b.locked and ("|cffc7b2ffStill sealed: this guide comes from game files, not real pulls.|r")
@@ -1061,10 +1101,12 @@ local function Build()
 	end
 
 	-- boss header
-	emblem = LiveHead(win, 78)
-	emblem:SetPoint("TOPLEFT", MAIN_X, -HEADER + 4)
+	emblem = {}
+	for i = 1, 4 do
+		emblem[i] = LiveHead(win, 72)
+		emblem[i]:SetPoint("TOPLEFT", MAIN_X + (i - 1) * 76, -HEADER + 6)
+	end
 	nameText = Text(win, 24, "fg")
-	nameText:SetPoint("TOPLEFT", emblem, "TOPRIGHT", 12, -6)
 	subText = Text(win, 12, "fg")
 	subText:SetPoint("TOPLEFT", nameText, "BOTTOMLEFT", 0, -6)
 	bringText = Text(win, 12, "muted")
