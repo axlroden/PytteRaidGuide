@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The guides are also on the web at raids.axlrod.dk. The address is at the top of the window (click it, then Ctrl+C) and in Options > AddOns.
+- Anara Chillwind's guide is updated after the 11 December nerfs, and loot drop chances are refreshed.
+
 ## 1.0.3
 
 - New: raid notes. The raid leader or an assistant writes a note per boss, or one for the whole raid, in the new Notes tab, and everyone in the group with the addon gets it. You can also keep a private one.

@@ -48,6 +48,6 @@ open:SetScript("OnClick", function()
 end)
 local hint = page:CreateFontString(nil, "ARTWORK", "GameFontDisable")
 hint:SetPoint("TOPLEFT", open, "BOTTOMLEFT", 0, -10)
-hint:SetText("Or type /prg (or /raidguide), or click the minimap button.")
+hint:SetText("Or type /prg (or /raidguide), or click the minimap button.\nThe guides are also on " .. ns.SITE .. ".")
 
 Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "Pytte Raid Guide"))

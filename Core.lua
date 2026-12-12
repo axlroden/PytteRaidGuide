@@ -1,6 +1,7 @@
 -- Pytte Raid Guide: one-minute boss guides for the WoW Forever raids.
 -- Data.lua and Media/ are generated; don't edit them by hand.
 local ADDON, ns = ...
+ns.SITE = "raids.axlrod.dk"
 
 local DEFAULTS = { raid = "hyjal", boss = "bandalar", tab = "fight", spec = false, names = true, minimap = { hide = false },
 	plans = {}, planVer = {}, received = {}, seen = {},
