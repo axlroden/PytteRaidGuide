@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New addon icon and minimap button: Onyxia, up close.
 - The guides are also on the web at raids.axlrod.dk. The address is at the top of the window (click it, then Ctrl+C) and in Options > AddOns.
 - Anara Chillwind's guide is updated after the 11 December nerfs, and loot drop chances are refreshed.
 
