@@ -75,15 +75,14 @@ pump:SetScript("OnUpdate", function(self, elapsed)
 	wait = 0.1
 end)
 
-local function Queue(msg, replaces)
-	if replaces then
-		for i = #queue, 1, -1 do if queue[i]:sub(1, #replaces) == replaces then table.remove(queue, i) end end
-	end
-	queue[#queue + 1] = msg
+local function Queue(msg, at)
+	table.insert(queue, at or #queue + 1, msg)
 	pump:Show()
 end
 
-local function SendPlan(bossId)
+-- edited: the plan just changed, so it goes first and replaces what was waiting. Otherwise it waits its turn, and a plan
+-- already waiting in full stays where it is: else every new joiner would put the last bosses back at the end of the line.
+local function SendPlan(bossId, edited)
 	local parts, chunks, cur = {}, {}, ""
 	for slot, name in pairs(ns.db.plans[bossId] or {}) do parts[#parts + 1] = slot .. "=" .. name end
 	table.sort(parts)
@@ -94,7 +93,15 @@ local function SendPlan(bossId)
 	chunks[#chunks + 1] = cur   -- an empty plan is sent too: it clears the markers
 	local stamp = ns.db.planVer[bossId] or 0
 	local head = "P~" .. bossId .. "~"
-	for i, c in ipairs(chunks) do Queue(head .. stamp .. "~" .. i .. "~" .. #chunks .. "~" .. c, i == 1 and head or nil) end
+	local now, waiting, have = head .. stamp .. "~", {}, 0
+	for i = #queue, 1, -1 do
+		if queue[i]:sub(1, #head) == head then
+			if edited or queue[i]:sub(1, #now) ~= now then table.remove(queue, i) else waiting[queue[i]] = true end
+		end
+	end
+	for i, c in ipairs(chunks) do chunks[i] = now .. i .. "~" .. #chunks .. "~" .. c; if waiting[chunks[i]] then have = have + 1 end end
+	if have == #chunks then return end
+	for i, msg in ipairs(chunks) do Queue(msg, edited and i or nil) end
 end
 
 -- The leader sends every boss they have a plan for (when the group forms and when people join);
@@ -102,9 +109,11 @@ end
 function ns.SendAllPlans()
 	if not Channel() then return end
 	local leader = Is(UnitIsGroupLeader, "player")
-	for bossId, plan in pairs(ns.db.plans) do
-		local r = ns.db.received[bossId]
-		if next(plan) and (leader or (r and r.from == Me())) then
+	local order = { ns.Boss().id }   -- the boss on screen first, then the raid in order
+	for _, b in ipairs(ns.BOSSES) do if b.id ~= order[1] then order[#order + 1] = b.id end end
+	for _, bossId in ipairs(order) do
+		local plan, r = ns.db.plans[bossId], ns.db.received[bossId]
+		if plan and next(plan) and (leader or (r and r.from == Me())) then
 			ns.db.received[bossId] = { from = Me(), v = ns.db.planVer[bossId] or 0, slots = CopyTable(plan) }
 			SendPlan(bossId)
 		end
@@ -121,7 +130,7 @@ end
 
 local dirty = {}
 local function Flush()
-	for bossId in pairs(dirty) do SendPlan(bossId) end
+	for bossId in pairs(dirty) do SendPlan(bossId, true) end
 	wipe(dirty)
 end
 
@@ -314,7 +323,18 @@ end
 -------------------------------------------------------------------------------
 --  Events
 -------------------------------------------------------------------------------
-local inGroup = false
+local inGroup, started = false, false
+
+-- After a /reload the group is still the same: keep its plans, because during a boss fight they can't be asked for again.
+-- Only plans from people who are no longer here go.
+local function DropStrangers()
+	for bossId, r in pairs(ns.db.received) do
+		local raid, party = UnitInRaid(r.from), UnitInParty(r.from)
+		local hidden = issecret(raid) or issecret(party)
+		if r.from ~= Me() and not hidden and not raid and not party then ns.db.received[bossId] = nil end
+	end
+end
+
 local events = CreateFrame("Frame")
 C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
 events:RegisterEvent("CHAT_MSG_ADDON")
@@ -332,7 +352,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 		if Is(UnitIsGroupLeader, "player") then ScheduleSendAll() end
 	elseif IsInGroup() and not inGroup then
 		inGroup = true
-		wipe(ns.db.received)   -- whatever an old group's leader sent; this group's planners resend theirs
+		if started then wipe(ns.db.received) else DropStrangers() end   -- a new group starts clean; its planners send theirs
 		Queue("R~" .. VERSION)
 		if Is(UnitIsGroupLeader, "player") then ScheduleSendAll() end
 	elseif not IsInGroup() and inGroup then
@@ -340,5 +360,6 @@ events:SetScript("OnEvent", function(_, event, ...)
 		wipe(ns.users)
 		wipe(ns.db.received)   -- plans from the old group's leader
 	end
+	started = true
 	if ns.RefreshNames then ns.RefreshNames() end
 end)

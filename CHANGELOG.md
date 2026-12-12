@@ -10,6 +10,8 @@
 - The boss's head at the top is live: the real model, moving.
 - Plans can be loaded and copied as text (`/prg import`, or Import / export under the diagram). They can hold drawings too: raid markers, arrows, circles with their size in yards, and words. The group sees them.
 - New lighting on every boss room.
+- Fixed: a reload in a group no longer loses the leader's plan, also during a boss fight.
+- Fixed: plans for the last bosses could arrive late while a raid was filling up. The boss on screen now goes first.
 
 ## 1.0.0
 
