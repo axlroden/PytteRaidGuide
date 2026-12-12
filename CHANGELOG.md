@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 
 - The diagrams now show the real boss rooms from above, with the danger zones and markers on top.
 - Bosses show their real portraits, in the list and on the diagrams.
