@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.5
 
 - Raid notes work with Method Raid Tools. People who have that and not this addon get your note in their MRT window: the boss's note with the whole raid's note under it, with names filled in and times counting down.
 - A note the raid leader or an assistant sends from Method Raid Tools shows up here too, on the boss they picked.
