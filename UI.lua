@@ -256,9 +256,8 @@ end
 
 local function MarkerSize(raid) return raid == "onyxia" and 20 or raid == "hyjal" and 26 or 32 end
 
--- The game's own art: the Group Finder's role icons, and boss portraits drawn from the creature's model.
-local ROLE_ATLAS = { t = "UI-LFG-RoleIcon-Tank", h = "UI-LFG-RoleIcon-Healer", m = "UI-LFG-RoleIcon-DPS", r = "UI-LFG-RoleIcon-RangedDPS" }
-local function RoleIcon(g, size) return "|A:" .. ROLE_ATLAS[g] .. ":" .. size .. ":" .. size .. "|a" end
+-- Role icons are our own: the game's are blurry at marker size. role_t.png for markers, role_t_s.png (half size) for lines of text.
+local function RoleIcon(g, size) return "|T" .. MEDIA .. "role_" .. g .. "_s.png:" .. size .. ":" .. size .. "|t" end
 
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local function Disc(parent, inset, r, g, b, layer, sub)
@@ -308,9 +307,11 @@ end
 local function BossFrame(parent, size)
 	local f = CreateFrame("Frame", nil, parent)
 	f:SetSize(size, size)
-	local w = math.max(1.5, size / 22)
-	local ring = Disc(f, 0, 1, 1, 1, "ARTWORK", 0)
+	local w = size * 0.08   -- the face reaches just under the ring
 	Disc(f, w, 0.04, 0.08, 0.1, "ARTWORK", 1)
+	local ring = f:CreateTexture(nil, "ARTWORK", nil, 3)
+	ring:SetAllPoints()
+	ring:SetTexture(MEDIA .. (size > 40 and "ring.png" or "ring_s.png"))
 	local face = f:CreateTexture(nil, "ARTWORK", nil, 2)
 	face:SetPoint("TOPLEFT", w, -w)
 	face:SetPoint("BOTTOMRIGHT", -w, w)
@@ -319,7 +320,7 @@ local function BossFrame(parent, size)
 	round:SetAllPoints(face)
 	face:AddMaskTexture(round)
 	function f:SetBoss(b)
-		ring:SetColorTexture(Hex(ns.raidById[b.raid].color))
+		ring:SetVertexColor(Hex(ns.raidById[b.raid].color))
 		SetPortraitTextureFromCreatureDisplayID(face, b.display)
 	end
 	return f
@@ -822,7 +823,7 @@ local function ShowStage(i, instant)
 	for j, t in ipairs(sc.tok) do
 		local m = Marker(j)
 		m:SetSize(size, size)
-		m.tex:SetAtlas(ROLE_ATLAS[t[1]])
+		m.tex:SetTexture(MEDIA .. "role_" .. t[1] .. ".png")
 		m.g, m.n = t[1], t[2]
 		m.name:SetText(ns.NameFor(t[1], t[2]) or "")
 		local s = shown.spot[t[1] .. t[2]]

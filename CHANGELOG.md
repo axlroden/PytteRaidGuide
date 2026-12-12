@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New tank, healer, melee and ranged icons, and a new ring around the boss portraits, drawn to stay sharp at every size.
+- Fixed: the minimap button was black. It also has its own icon now, which is easier to see at that size.
+
 ## 1.0.1
 
 - The diagrams now show the real boss rooms from above, with the danger zones and markers on top.

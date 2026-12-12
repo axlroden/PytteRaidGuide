@@ -1,7 +1,7 @@
 -- Pytte Raid Guide: the minimap button, and the entry in the game's Options > AddOns.
 local ADDON, ns = ...
 
-local ICON = "Interface\\AddOns\\" .. ADDON .. "\\Media\\icon"
+local ICON = "Interface\\AddOns\\" .. ADDON .. "\\Media\\minimap.png"   -- PNG files need their ending, or the button stays black
 local Icon = LibStub("LibDBIcon-1.0")
 local launcher = LibStub("LibDataBroker-1.1"):NewDataObject(ADDON, {
 	type = "launcher",
