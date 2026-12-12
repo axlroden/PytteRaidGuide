@@ -6,7 +6,8 @@
 - Bosses show their real portraits, in the list and on the diagrams.
 - Tank, healer, melee and ranged markers use the game's role icons; enemy types and biomes have icons too.
 - New addon icon.
-- The raid leader can drag the boss too; its breath, circles and charges move with it, and the group sees it.
+- Everything on the diagrams can be dragged by the raid leader: the boss, adds, danger zones, arrows and labels. What belongs to the boss or an add moves with it, and so do the tanks and melee standing on it. Pull the white dots to turn or resize, click for more, and the group sees it all.
+- Add your own raid markers, circles, arrows and words with the Add button or a right-click on the map.
 - The boss's head at the top is live: the real model, moving.
 - Plans can be loaded and copied as text (`/prg import`, or Import / export under the diagram). They can hold drawings too: raid markers, arrows, circles with their size in yards, and words. The group sees them.
 - New lighting on every boss room.

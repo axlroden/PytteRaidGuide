@@ -157,7 +157,8 @@ local function Editable(bossId)
 end
 
 -- A plan holds names ("t1" = "Bob") and moved spots ("@2t1" = "120,45": stage 2, tank 1, in the
--- diagrams' 400x300 coordinates). Both travel in the same messages.
+-- diagrams' 400x300 coordinates). "@2f3" = "10,-5" is a moved piece of the guide's drawing, "x" a hidden one (see Layout.lua).
+-- All travel in the same messages.
 -- "#2x1" = a drawing on stage 2: "s8,200,40" raid marker, "cr,x,y,radius" circle, "ag,x,y,x2,y2" arrow, "w,x,y,words" text.
 local function IsSpot(key) return key:sub(1, 1) == "@" or key:sub(1, 1) == "#" end   -- anything that isn't a name
 local function ValidKey(key) return key:match("^%a%d+$") or key:match("^@%d+%a%d+$") or key:match("^#%d+x%d+$") end
@@ -172,20 +173,18 @@ function ns.Assign(bossId, slot, name)
 	Changed(bossId)
 end
 
--- Move marker slot on stage to x, y; nil x puts it back where the guide has it.
-function ns.Move(bossId, stage, slot, x, y)
+-- Change several entries at once: key -> value, or false to take it out (which puts a moved thing back where the guide has it).
+function ns.Edit(bossId, changes)
 	local plan = Editable(bossId)
-	plan["@" .. stage .. slot] = x and (math.floor(x + 0.5) .. "," .. math.floor(y + 0.5)) or nil
+	for k, v in pairs(changes) do plan[k] = v or nil end
 	Changed(bossId)
 end
 
--- Where the plan puts marker slot on stage, or nil for the guide's own spot.
-function ns.Spot(bossId, stage, slot)
-	local plan = ns.PlanFor(bossId)
-	local v = plan and plan["@" .. stage .. slot]
-	if not v then return nil end
-	local x, y = v:match("^(%-?%d+),(%-?%d+)$")
-	if x then return tonumber(x), tonumber(y) end
+-- A free key for a new drawing on a stage.
+function ns.NewDrawing(bossId, stage)
+	local plan, n = ns.PlanFor(bossId) or {}, 1
+	while plan["#" .. stage .. "x" .. n] do n = n + 1 end
+	return "#" .. stage .. "x" .. n
 end
 
 -- Whether a plan names anyone (one with only moved spots leaves names to group roles).
@@ -207,14 +206,6 @@ function ns.FillFromRoles(bossId)
 	for k in pairs(plan) do if not IsSpot(k) then plan[k] = nil end end
 	for _, s in ipairs(ns.Slots(ns.byId[bossId])) do plan[s.key] = ns.AutoName(s.g, s.n) end
 	Changed(bossId)
-end
-
--- The drawings of a stage, as { key, value } in order.
-function ns.Drawings(bossId, stage)
-	local plan, list, head = ns.PlanFor(bossId), {}, "#" .. stage .. "x"
-	for k, v in pairs(plan or {}) do if k:sub(1, #head) == head then list[#list + 1] = { tonumber(k:sub(#head + 1)) or 0, v } end end
-	table.sort(list, function(a, b) return a[1] < b[1] end)
-	return list
 end
 
 -------------------------------------------------------------------------------

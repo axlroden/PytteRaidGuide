@@ -242,7 +242,7 @@ end
 -------------------------------------------------------------------------------
 local sideButtons, raidButtons, tabButtons, stageButtons, markers = {}, {}, {}, {}, {}
 local panes = {}
-local diagram, arenaTex, scene, bossMark, bossFx, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
+local diagram, arenaTex, bossMark, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
 local kind = "All"
 local step, anim = 1, nil
 
@@ -390,7 +390,7 @@ local function MarkerMenu(m)
 		root:CreateDivider()
 		root:CreateButton("Type a name...", function() StaticPopup_Show(NAME_POPUP, label, nil, { boss = b.id, slot = slot }) end)
 		if plan[slot] then root:CreateButton("Clear " .. label, function() ns.Assign(b.id, slot, nil) end) end
-		if plan["@" .. step .. slot] then root:CreateButton("Put it back where the guide has it", function() ns.Move(b.id, step, slot, nil) end) end
+		if plan["@" .. step .. slot] then root:CreateButton("Put it back where the guide has it", function() ns.Edit(b.id, { ["@" .. step .. slot] = false }) end) end
 	end)
 end
 
@@ -398,84 +398,210 @@ local function Place(m, x, y)
 	m.x, m.y = x, y
 	m:ClearAllPoints()
 	m:SetPoint("CENTER", diagram, "TOPLEFT", x * DIAG_W / 400, -y * DIAG_H / 300)
-	if m == bossMark then   -- its breath, circles and charges go where it goes
-		bossFx:ClearAllPoints()
-		bossFx:SetPoint("TOPLEFT", diagram, "TOPLEFT", (x - m.gx) * DIAG_W / 400, -(y - m.gy) * DIAG_H / 300)
-	end
 end
 
--- Where marker slot g..n stands on the current stage: the plan's spot if it was moved, else the guide's.
-local function Target(b, g, n, gx, gy)
-	local x, y = ns.Spot(b.id, step, g .. n)
-	if x then return x, y, true end
-	return gx, gy, false
-end
+-------------------------------------------------------------------------------
+--  Dragging: markers, the boss and every drawn piece work the same way (ns.Dragged says what a drag changes)
+-------------------------------------------------------------------------------
+local shown             -- the stage as it stands now (ns.Layout)
+local pull, hot         -- what is being dragged; the piece under the mouse, which shows its grips
+local DrawPieces        -- defined below
 
--- Planners drag markers to move them; a click without a drag opens the pick list.
-local function Cursor()
+-- The mouse in the diagram's 400x300 coordinates.
+local function Pointer()
 	local x, y = GetCursorPosition()
 	local scale = diagram:GetEffectiveScale()
-	return x / scale, y / scale
+	return (x / scale - diagram:GetLeft()) * 400 / DIAG_W, (diagram:GetTop() - y / scale) * 300 / DIAG_H
 end
 
-local function Drag(self)
-	local d = self.drag
-	local cx, cy = Cursor()
-	local dx, dy = cx - d.cx, cy - d.cy
-	if not d.moved and dx * dx + dy * dy < 16 then return end   -- under 4 px is still a click
-	d.moved = true
-	Place(self, math.max(0, math.min(400, d.x + dx * 400 / DIAG_W)), math.max(0, math.min(300, d.y - dy * 300 / DIAG_H)))
+local function FinishSlide()
+	if not anim then return end
+	for _, mv in ipairs(anim.moves) do Place(mv[1], mv[4], mv[5]) end
+	anim = nil
 end
 
--- Lets planners drag f; a click that isn't a drag calls onClick(f).
+local function Grab(key, grip)
+	if not ns.CanPlan() then return end
+	FinishSlide()   -- so everything is where it says it is
+	local x, y = Pointer()
+	pull = { key = key, grip = grip, x = x, y = y, base = CopyTable(ns.PlanFor(ns.Boss().id) or {}) }
+	GameTooltip:Hide()
+end
+
+local function Pulling()
+	local x, y = Pointer()
+	local dx, dy = x - pull.x, y - pull.y
+	if not pull.out and dx * dx + dy * dy < 9 then return end   -- a few pixels is still a click
+	local b = ns.Boss()
+	pull.out = ns.Dragged(b, step, pull.base, pull.key, pull.grip, dx, dy, x, y)
+	local plan = CopyTable(pull.base)
+	for k, v in pairs(pull.out) do plan[k] = v end
+	shown = ns.Layout(b, step, plan)
+	if shown.spot.b1 then Place(bossMark, shown.spot.b1[1], shown.spot.b1[2]) end
+	for _, m in ipairs(markers) do
+		local s = m:IsShown() and shown.spot[m.g .. m.n]
+		if s then Place(m, s[1], s[2]) end
+	end
+	DrawPieces()
+end
+
+-- Lets go. Returns true when it was only a click.
+local function Drop()
+	local p = pull
+	pull = nil
+	if not p then return false end
+	if p.out then ns.Edit(ns.Boss().id, p.out) return false end
+	return true
+end
+
+-- Lets planners drag f (a marker or the boss); a click that isn't a drag calls onClick(f).
 local function Movable(f, onClick)
 	f:EnableMouse(true)
 	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	f:SetScript("OnMouseDown", function(self, button)
-		if button ~= "LeftButton" or not ns.CanPlan() then return end
-		if anim then   -- finish any slide first, so every marker is where it says it is
-			for _, mv in ipairs(anim.moves) do Place(mv[1], mv[4], mv[5]) end
-			anim = nil
+	f:SetScript("OnMouseDown", function(self, button) if button == "LeftButton" then Grab(self.g .. self.n) end end)
+	f:SetScript("OnMouseUp", function(self) if Drop() then onClick(self) end end)
+end
+
+-------------------------------------------------------------------------------
+--  Menus on the map: a piece, and an empty spot
+-------------------------------------------------------------------------------
+local WORDS_POPUP = "PYTTERAIDGUIDE_WORDS"
+StaticPopupDialogs[WORDS_POPUP] = {
+	text = "Words on the map:",
+	button1 = ACCEPT,
+	button2 = CANCEL,
+	hasEditBox = true,
+	maxLetters = 40,
+	OnShow = function(self, data)
+		local box = self.GetEditBox and self:GetEditBox() or self.editBox
+		box:SetText(data and data.old or "")
+		box:HighlightText()
+	end,
+	OnAccept = function(self, data)
+		local box = self.GetEditBox and self:GetEditBox() or self.editBox
+		local words = strtrim((box:GetText() or ""):gsub("[~;=!|,#@%c]", " "))
+		if words ~= "" then ns.Edit(data.boss, { [data.key or ns.NewDrawing(data.boss, data.stage)] = "w," .. data.x .. "," .. data.y .. "," .. words }) end
+	end,
+	EditBoxOnEnterPressed = function(box)
+		local popup = box:GetParent()
+		StaticPopupDialogs[WORDS_POPUP].OnAccept(popup, popup.data)
+		popup:Hide()
+	end,
+	EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+local INKS = { { "r", "Red" }, { "g", "Green" }, { "b", "Blue" } }
+local MARKS = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
+local PIECE = { cone = "Breath", circ = "Circle", rect = "Lane", ar = "Arrow", curve = "Arrow", bolt = "Lightning", add = "Add", tx = "Words", mark = "Raid marker", ring = "Circle", arrow = "Arrow", word = "Words" }
+
+local function AddMenu(x, y)
+	local b, stage = ns.Boss(), step
+	x, y = math.floor(math.max(20, math.min(380, x)) + 0.5), math.floor(math.max(20, math.min(280, y)) + 0.5)
+	local function Add(value) ns.Edit(b.id, { [ns.NewDrawing(b.id, stage)] = value }) end
+	MenuUtil.CreateContextMenu(diagram, function(_, root)
+		root:CreateTitle("Add to the map")
+		local marks = root:CreateButton("Raid marker")
+		for i = 8, 1, -1 do
+			marks:CreateButton("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_" .. i .. ":16:16|t " .. MARKS[i], function() Add("s" .. i .. "," .. x .. "," .. y) end)
 		end
-		local cx, cy = Cursor()
-		self.drag = { cx = cx, cy = cy, x = self.x, y = self.y }
-		self:SetScript("OnUpdate", Drag)
+		local circles, arrows = root:CreateButton("Circle"), root:CreateButton("Arrow")
+		for _, c in ipairs(INKS) do
+			circles:CreateButton(c[2], function() Add("c" .. c[1] .. "," .. x .. "," .. y .. ",30") end)
+			arrows:CreateButton(c[2], function() Add("a" .. c[1] .. "," .. x .. "," .. y .. "," .. math.min(390, x + 60) .. "," .. y) end)
+		end
+		root:CreateButton("Words...", function() StaticPopup_Show(WORDS_POPUP, nil, nil, { boss = b.id, stage = stage, x = x, y = y }) end)
+		if shown and shown.hidden > 0 then
+			root:CreateDivider()
+			root:CreateButton("Show what's hidden (" .. shown.hidden .. ")", function()
+				local out = {}
+				for _, f in ipairs(shown.list) do if f.gone then out["@" .. stage .. f.key] = false end end
+				ns.Edit(b.id, out)
+			end)
+		end
+	end)
+end
+
+local function PieceMenu(f)
+	local b, stage = ns.Boss(), step
+	local key = f.key:sub(1, 1) == "#" and f.key or ("@" .. stage .. f.key)
+	MenuUtil.CreateContextMenu(diagram, function(_, root)
+		root:CreateTitle(f.s and f.s ~= "" and f.s or PIECE[f.k])
+		if key == f.key then   -- a drawing of the plan
+			if f.k == "ring" or f.k == "arrow" then
+				for _, c in ipairs(INKS) do
+					root:CreateRadio(c[2], function() return f.kc:sub(2, 2) == c[1] end, function()
+						local v = (ns.PlanFor(b.id) or {})[key]
+						if v then ns.Edit(b.id, { [key] = v:sub(1, 1) .. c[1] .. v:sub(3) }) end
+					end)
+				end
+			elseif f.k == "word" then
+				root:CreateButton("Change the words...", function() StaticPopup_Show(WORDS_POPUP, nil, nil, { boss = b.id, stage = stage, x = f.p[1], y = f.p[2], key = key, old = f.s }) end)
+			end
+			root:CreateButton("Delete", function() ns.Edit(b.id, { [key] = false }) end)
+		else
+			root:CreateButton("Hide it", function() ns.Edit(b.id, { [key] = "x" }) end)
+			if (ns.PlanFor(b.id) or {})[key] then root:CreateButton("Put it back where the guide has it", function() ns.Edit(b.id, { [key] = false }) end) end
+		end
+	end)
+end
+
+-- The map itself: pieces are found by where the mouse is, as they have all kinds of shapes.
+local function MapMouse()
+	diagram:SetScript("OnEnter", function(self) self.over = true end)
+	diagram:SetScript("OnLeave", function(self)
+		self.over = nil
+		if hot and not pull then hot = nil; DrawPieces() end
 		GameTooltip:Hide()
 	end)
-	f:SetScript("OnMouseUp", function(self)
-		local d = self.drag
-		if not d then return end
-		self.drag = nil
-		self:SetScript("OnUpdate", nil)
-		if d.moved then ns.Move(ns.Boss().id, step, self.g .. self.n, self.x, self.y) else onClick(self) end
+	diagram:SetScript("OnMouseDown", function(_, button)
+		if button ~= "LeftButton" or not shown then return end
+		local x, y = Pointer()
+		local f, grip = ns.PieceAt(shown, x, y, hot)
+		if f then hot = f.key; Grab(f.key, grip) end
 	end)
+	diagram:SetScript("OnMouseUp", function(_, button)
+		if button == "LeftButton" and not Drop() or not shown or not ns.CanPlan() then return end
+		local x, y = Pointer()
+		local f = ns.PieceAt(shown, x, y, hot)
+		if f then PieceMenu(f) elseif button == "RightButton" then AddMenu(x, y) end
+	end)
+end
+
+local function Hover()
+	local x, y = Pointer()
+	local f = ns.PieceAt(shown, x, y, hot)
+	local key = f and f.key
+	if key == hot then return end
+	hot = key
+	DrawPieces()
+	if not f then GameTooltip:Hide() return end
+	GameTooltip:SetOwner(diagram, "ANCHOR_CURSOR_RIGHT")
+	GameTooltip:AddLine(f.s and f.s ~= "" and f.s or PIECE[f.k])
+	GameTooltip:AddLine(#ns.Grips(f) > 0 and "Drag to move it, pull a white dot to change its shape, click for more" or "Drag to move it, click for more", 0.55, 0.94, 0.74)
+	GameTooltip:Show()
 end
 
 -- The boss on the diagram: drag it like a marker; a click offers to put it back once it has been moved.
 local function MakeBossMark()
-	local clip = CreateFrame("Frame", nil, diagram)   -- keeps a moved breath inside the picture
-	clip:SetAllPoints()
-	clip:SetClipsChildren(true)
-	bossFx = CreateFrame("Frame", nil, clip)
-	bossFx:SetSize(DIAG_W, DIAG_H)
-	bossFx.tex = bossFx:CreateTexture(nil, "ARTWORK")
-	bossFx.tex:SetAllPoints()
-	bossFx.tex:SetTexCoord(0, 1, 0, 0.75)
 	bossMark = BossFrame(diagram, 62)
 	bossMark:SetFrameLevel(diagram:GetFrameLevel() + 3)
 	bossMark.g, bossMark.n = "b", 1
 	Movable(bossMark, function(self)
 		local b = ns.Boss()
-		if not ns.Spot(b.id, step, "b1") then return end
+		local key = "@" .. step .. "b1"
+		if not (ns.PlanFor(b.id) or {})[key] then return end
 		MenuUtil.CreateContextMenu(self, function(_, root)
 			root:CreateTitle(b.name)
-			root:CreateButton("Put it back where the guide has it", function() ns.Move(b.id, step, "b1", nil) end)
+			root:CreateButton("Put it back where the guide has it", function() ns.Edit(b.id, { [key] = false }) end)
 		end)
 	end)
 	bossMark:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(ns.Boss().name)
-		if ns.CanPlan() then GameTooltip:AddLine("Drag to move the boss", 0.55, 0.94, 0.74) end
+		if ns.CanPlan() then GameTooltip:AddLine("Drag to move the boss; what belongs to it comes along", 0.55, 0.94, 0.74) end
 		GameTooltip:Show()
 	end)
 end
@@ -503,135 +629,225 @@ local function Marker(i)
 	return m
 end
 
-local DrawExtras   -- the plan's drawings; defined below
+-------------------------------------------------------------------------------
+--  Drawing the pieces: zones under the boss, adds and arrows under the raid, words and the plan's own drawings on top
+-------------------------------------------------------------------------------
+local INK = { r = { 1, 0.45, 0.4 }, g = { 0.55, 0.94, 0.74 }, b = { 0.62, 0.82, 1 } }
+local TONE = { bad = { 1, 0.45, 0.4, 0.22 }, good = { 0.55, 0.94, 0.74, 0.14 }, info = { 0.81, 0.89, 1, 0.11 } }
+local SAID = { bad = { 1, 0.82, 0.8 }, good = { 0.79, 1, 0.89 }, info = { 0.9, 0.94, 1 } }
+local BOLT = { 1, 0.96, 0.66 }
+local levels, pools = nil, {}
+
+local function Take(level, kind, make)
+	local id = level .. kind
+	local p = pools[id]
+	if not p then p = { n = 0 }; pools[id] = p end
+	p.n = p.n + 1
+	local o = p[p.n]
+	if not o then o = make(levels[level]); p[p.n] = o end
+	o:ClearAllPoints()
+	o:Show()
+	return o
+end
+
+local function MakeLine(parent) return parent:CreateLine(nil, "ARTWORK") end
+local function MakeTexture(parent) return parent:CreateTexture(nil, "ARTWORK") end
+local function MakeDisc(parent) local f = CreateFrame("Frame", nil, parent); f.fill = Disc(f, 0, 1, 1, 1, "ARTWORK"); return f end
+local function MakeWords(parent) local t = Text(parent, 13, "fg", "CENTER"); t:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE"); return t end
+
+local SX, SY = DIAG_W / 400, DIAG_H / 300
+local function Stroke(level, x, y, u, v, c, w, alpha)
+	local l = Take(level, "line", MakeLine)
+	l:SetThickness(w)
+	l:SetColorTexture(c[1], c[2], c[3], alpha or 1)
+	l:SetStartPoint("TOPLEFT", diagram, x * SX, -y * SY)
+	l:SetEndPoint("TOPLEFT", diagram, u * SX, -v * SY)
+end
+local function Dashes(level, x, y, u, v, c, w)
+	local len = math.sqrt((u - x) ^ 2 + (v - y) ^ 2)
+	for d = 0, len, 12 do
+		local p, q = d / len, math.min(1, (d + 7) / len)
+		Stroke(level, x + (u - x) * p, y + (v - y) * p, x + (u - x) * q, y + (v - y) * q, c, w)
+	end
+end
+local function Tip(level, u, v, a, c, w, size)
+	for _, t in ipairs({ 2.6, -2.6 }) do Stroke(level, u + size * math.cos(a + t), v + size * math.sin(a + t), u, v, c, w) end
+end
+local function Arc(x, y, r, from, to, c, dashed)
+	local n = math.max(12, math.min(72, math.ceil(r * (to - from) / 7)))
+	for i = 1, n, dashed and 2 or 1 do
+		local p, q = from + (to - from) * (i - 1) / n, from + (to - from) * i / n
+		Stroke("low", x + r * math.cos(p), y + r * math.sin(p), x + r * math.cos(q), y + r * math.sin(q), c, 2)
+	end
+end
+local function Words(x, y, text, c, point)   -- y is the line the words stand on
+	if not text or text == "" then return end
+	local t = Take("high", "words", MakeWords)
+	t:SetPoint(point or "CENTER", diagram, "TOPLEFT", x * SX, -(math.max(13, math.min(294, y)) - 4) * SY)
+	t:SetText(text)
+	if c then t:SetTextColor(c[1], c[2], c[3]) else t:SetTextColor(Color("fg")) end
+end
+local function Circle(x, y, r, c, alpha)
+	local f = Take("low", "disc", MakeDisc)
+	f:SetSize(2 * r * SX, 2 * r * SY)
+	f:SetPoint("CENTER", diagram, "TOPLEFT", x * SX, -y * SY)
+	f.fill:SetColorTexture(c[1], c[2], c[3], alpha)
+end
+local function Icon(level, x, y, size, file)
+	local t = Take(level, "icon", MakeTexture)
+	t:SetSize(size, size)
+	t:SetTexture(file)
+	t:SetPoint("CENTER", diagram, "TOPLEFT", x * SX, -y * SY)
+end
+local function Between(lo, v, hi) return math.max(lo, math.min(hi, v)) end
+
+local DRAW = {
+	circ = function(f, p, c, said)
+		local x, y, r = p[1], p[2], f.z[1]
+		Circle(x, y, r, c, c[4])
+		Arc(x, y, r, 0, 2 * math.pi, c, f.c ~= "bad")
+		local b1 = shown.spot.b1
+		if b1 and r < 50 and math.abs(b1[1] - x) < 1 and math.abs(b1[2] - y) < 1 then Words(x - r - 5, y + 4, f.s, said, "RIGHT")   -- beside the boss, clear of the tank
+		else Words(Between(48, x, 350), (y - r - 5 < 12) and (y + r + 13) or (y - r - 5), f.s, said) end
+	end,
+	cone = function(f, p, c, said)
+		local x, y, r, a, half = p[1], p[2], f.z[1], math.rad(f.z[2]), math.rad(f.w / 2)
+		local t = Take("low", "cone" .. f.w, MakeTexture)
+		t:SetTexture(MEDIA .. "cones\\" .. f.w .. ".png")
+		t:SetVertexColor(c[1], c[2], c[3], c[4])
+		t:SetSize(2 * r * SX * 128 / 126, 2 * r * SY * 128 / 126)
+		t:SetPoint("CENTER", diagram, "TOPLEFT", x * SX, -y * SY)
+		t:SetRotation(-a)
+		Arc(x, y, r, a - half, a + half, c, f.c ~= "bad")
+		for _, e in ipairs({ a - half, a + half }) do Stroke("low", x, y, x + r * math.cos(e), y + r * math.sin(e), c, 2) end
+		Words(Between(55, x + r * 0.78 * math.cos(a), 345), math.max(14, y + r * 0.78 * math.sin(a)), f.s, said)
+	end,
+	rect = function(f, p, c, said)
+		local x, y, u, v, w = p[1], p[2], p[3], p[4], f.z[1]
+		Stroke("low", x, y, u, v, c, w * SX, c[4])
+		local a = math.atan2(v - y, u - x)
+		local nx, ny = -math.sin(a) * w / 2, math.cos(a) * w / 2
+		Stroke("low", x + nx, y + ny, u + nx, v + ny, c, 2)
+		Stroke("low", x - nx, y - ny, u - nx, v - ny, c, 2)
+		Stroke("low", x + nx, y + ny, x - nx, y - ny, c, 2)
+		Stroke("low", u + nx, v + ny, u - nx, v - ny, c, 2)
+		local at = f.up and math.sqrt((u - x) ^ 2 + (v - y) ^ 2) > 100 and 0.82 or 0.5
+		Words(x + (u - x) * at, y + (v - y) * at + 4, f.s, said)
+	end,
+	ar = function(_, p, c)
+		Dashes("mid", p[1], p[2], p[3], p[4], c, 3)
+		Tip("mid", p[3], p[4], math.atan2(p[4] - p[2], p[3] - p[1]), c, 3.5, 9)
+	end,
+	curve = function(f, p, c)
+		local x, y = p[1], p[2]
+		for i = 1, 24 do
+			local u, v = ns.CurveAt(f, i / 24)
+			if i % 3 ~= 0 then Stroke("mid", x, y, u, v, c, 3) end
+			x, y = u, v
+		end
+		Tip("mid", p[3], p[4], math.atan2(p[4] - f.q[2], p[3] - f.q[1]), c, 3.5, 9)
+	end,
+	bolt = function(_, p) for j = 1, #p - 2, 2 do Dashes("mid", p[j], p[j + 1], p[j + 2], p[j + 3], BOLT, 3) end end,
+	add = function(f, p)
+		Icon("mid", p[1], p[2], 29, MEDIA .. "add.png")
+		Words(Between(35, p[1], 365), p[2] + 24, f.s)
+	end,
+	tx = function(f, p, _, said) Words(p[1], p[2], f.s, said) end,
+	mark = function(f, p) Icon("high", p[1], p[2], 30, "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. (tonumber(f.kc:sub(2, 2)) or 8)) end,
+	ring = function(f, p, c)
+		Circle(p[1], p[2], f.z[1], c, 0.22)
+		Arc(p[1], p[2], f.z[1], 0, 2 * math.pi, c)
+		local ypu = ns.Boss().ypu
+		if ypu then Words(p[1], p[2] + 4, math.floor(f.z[1] * ypu + 0.5) .. " yd") end
+	end,
+	arrow = function(_, p, c)
+		Stroke("high", p[1], p[2], p[3], p[4], c, 4)
+		Tip("high", p[3], p[4], math.atan2(p[4] - p[2], p[3] - p[1]), c, 4, 10)
+	end,
+	word = function(f, p) Words(p[1], p[2], f.s) end,
+}
+
+function DrawPieces()
+	if not levels then
+		local clip = CreateFrame("Frame", nil, diagram)   -- keeps what is moved to the edge inside the picture
+		clip:SetAllPoints()
+		clip:SetClipsChildren(true)
+		levels = {}
+		for name, up in pairs({ low = 2, mid = 4, high = 8 }) do
+			local f = CreateFrame("Frame", nil, clip)
+			f:SetAllPoints()
+			f:SetFrameLevel(diagram:GetFrameLevel() + up)
+			levels[name] = f
+		end
+	end
+	for _, p in pairs(pools) do p.n = 0 end
+	local can = ns.CanPlan()
+	for _, f in ipairs(shown.list) do
+		if not f.gone then
+			DRAW[f.k](f, f.p, f.kc and (INK[f.kc:sub(2, 2)] or INK.r) or TONE[f.c] or TONE.info, SAID[f.c])
+			if can and f.key == hot then
+				for _, g in ipairs(ns.Grips(f)) do
+					for _, dot in ipairs({ { 13, 0.02, 0.09, 0.1 }, { 9, 1, 1, 1 } }) do
+						local d = Take("high", "grip" .. dot[1], MakeDisc)
+						d:SetFrameLevel(levels.high:GetFrameLevel() + (dot[1] == 13 and 1 or 2))
+						d:SetSize(dot[1], dot[1])
+						d:SetPoint("CENTER", diagram, "TOPLEFT", g[2] * SX, -g[3] * SY)
+						d.fill:SetColorTexture(dot[2], dot[3], dot[4], 1)
+					end
+				end
+			end
+		end
+	end
+	for _, p in pairs(pools) do for i = p.n + 1, #p do p[i]:Hide() end end
+end
 
 -- Shows stage i of the boss; markers slide to their new spots.
 local function ShowStage(i, instant)
 	local b = ns.Boss()
 	step = ((i - 1) % #b.scenes) + 1
+	pull, hot = nil, nil
 	local sc = b.scenes[step]
 	arenaTex:SetTexture(MEDIA .. "arenas\\" .. b.id .. ".png")
-	scene:SetTexture(MEDIA .. "scenes\\" .. sc.img:gsub("^scene_", "") .. ".png")
 	caption:SetText(sc.c)
 	for j, btn in ipairs(stageButtons) do btn:Mark(j == step) end
+	shown = ns.Layout(b, step, ns.PlanFor(b.id))
 	local size = MarkerSize(b.raid)
 	local moves = {}
 	bossMark:SetShown(sc.b ~= nil)
 	if sc.b then
 		bossMark:SetBoss(b)
-		bossMark.gx, bossMark.gy = sc.b[1], sc.b[2]
-		local x, y = Target(b, "b", 1, sc.b[1], sc.b[2])
-		if instant or not bossMark.x then Place(bossMark, x, y) else moves[1] = { bossMark, bossMark.x, bossMark.y, x, y } end
+		local s = shown.spot.b1
+		if instant or not bossMark.x then Place(bossMark, s[1], s[2]) else moves[1] = { bossMark, bossMark.x, bossMark.y, s[1], s[2] } end
 	end
-	bossFx:SetShown(sc.b ~= nil and sc.bfx == true)
-	if sc.bfx then bossFx.tex:SetTexture(MEDIA .. "scenes\\" .. sc.img:gsub("^scene_", "") .. "b.png") end
 	for j, t in ipairs(sc.tok) do
 		local m = Marker(j)
 		m:SetSize(size, size)
 		m.tex:SetAtlas(ROLE_ATLAS[t[1]])
-		m.g, m.n, m.gx, m.gy = t[1], t[2], t[3], t[4]
+		m.g, m.n = t[1], t[2]
 		m.name:SetText(ns.NameFor(t[1], t[2]) or "")
-		local x, y = Target(b, t[1], t[2], t[3], t[4])
-		if instant or not m:IsShown() or not m.x then Place(m, x, y) else moves[#moves + 1] = { m, m.x, m.y, x, y } end
+		local s = shown.spot[t[1] .. t[2]]
+		if instant or not m:IsShown() or not m.x then Place(m, s[1], s[2]) else moves[#moves + 1] = { m, m.x, m.y, s[1], s[2] } end
 		m:Show()
 	end
 	for j = #sc.tok + 1, #markers do markers[j]:Hide() end
-	DrawExtras()
+	DrawPieces()
 	anim = #moves > 0 and { moves = moves, t = 0 } or nil
-end
-
--- The plan's drawings on this stage: raid markers, circles, arrows and words.
-local INK = { r = { 1, 0.45, 0.4 }, g = { 0.55, 0.94, 0.74 }, b = { 0.62, 0.82, 1 } }
-local low, high, lines, discs, marks, words = nil, nil, {}, {}, {}, {}
-function DrawExtras()
-	if not low then
-		low, high = CreateFrame("Frame", nil, diagram), CreateFrame("Frame", nil, diagram)
-		low:SetAllPoints(); high:SetAllPoints()
-		low:SetFrameLevel(diagram:GetFrameLevel() + 2)     -- circles lie under the boss and the raid
-		high:SetFrameLevel(diagram:GetFrameLevel() + 8)    -- the rest goes on top
-	end
-	for _, pool in ipairs({ lines, discs, marks, words }) do for _, o in ipairs(pool) do o:Hide() end end
-	local nl, nd, nm, nw = 0, 0, 0, 0
-	local sx, sy = DIAG_W / 400, DIAG_H / 300
-	local function Line(x, y, u, v, c, w)
-		nl = nl + 1
-		local l = lines[nl] or high:CreateLine(nil, "ARTWORK")
-		lines[nl] = l
-		l:SetThickness(w)
-		l:SetColorTexture(c[1], c[2], c[3], 1)
-		l:SetStartPoint("TOPLEFT", diagram, x * sx, -y * sy)
-		l:SetEndPoint("TOPLEFT", diagram, u * sx, -v * sy)
-		l:Show()
-	end
-	local function Word(x, y, text)
-		nw = nw + 1
-		local t = words[nw]
-		if not t then t = Text(high, 14, "fg", "CENTER"); t:SetFont(STANDARD_TEXT_FONT, 14, "OUTLINE"); words[nw] = t end
-		t:ClearAllPoints()
-		t:SetPoint("CENTER", diagram, "TOPLEFT", x * sx, -y * sy)
-		t:SetText(text)
-		t:Show()
-	end
-	local b = ns.Boss()
-	for _, d in ipairs(ns.Drawings(b.id, step)) do
-		local kind, x, y, rest = d[2]:match("^(%a%w?),(%-?%d+),(%-?%d+),?(.*)$")
-		x, y = tonumber(x), tonumber(y)
-		local what = kind and kind:sub(1, 1)
-		local c = INK[kind and kind:sub(2, 2) or ""] or INK.r
-		if what == "s" then
-			nm = nm + 1
-			local m = marks[nm] or high:CreateTexture(nil, "ARTWORK")
-			marks[nm] = m
-			m:SetSize(30, 30)
-			m:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. (tonumber(kind:sub(2, 2)) or 8))
-			m:ClearAllPoints()
-			m:SetPoint("CENTER", diagram, "TOPLEFT", x * sx, -y * sy)
-			m:Show()
-		elseif what == "c" and tonumber(rest) then
-			local r = math.min(300, tonumber(rest))
-			nd = nd + 1
-			local f = discs[nd]
-			if not f then f = CreateFrame("Frame", nil, low); f.fill = Disc(f, 0, 1, 1, 1, "ARTWORK"); discs[nd] = f end
-			f:SetSize(2 * r * sx, 2 * r * sy)
-			f:ClearAllPoints()
-			f:SetPoint("CENTER", diagram, "TOPLEFT", x * sx, -y * sy)
-			f.fill:SetColorTexture(c[1], c[2], c[3], 0.22)
-			f:Show()
-			for i = 1, 36 do   -- the outline
-				local p, q = (i - 1) * math.pi / 18, i * math.pi / 18
-				Line(x + r * math.cos(p), y + r * math.sin(p), x + r * math.cos(q), y + r * math.sin(q), c, 2)
-			end
-			if b.ypu then Word(x, y, math.floor(r * b.ypu + 0.5) .. " yd") end
-		elseif what == "a" then
-			local u, v = rest:match("^(%-?%d+),(%-?%d+)$")
-			u, v = tonumber(u), tonumber(v)
-			if u and v then
-				local a = math.atan2(v - y, u - x)
-				Line(x, y, u, v, c, 4)
-				Line(u + 10 * math.cos(a + 2.6), v + 10 * math.sin(a + 2.6), u, v, c, 4)
-				Line(u + 10 * math.cos(a - 2.6), v + 10 * math.sin(a - 2.6), u, v, c, 4)
-			end
-		elseif what == "w" then
-			Word(x, y, rest)
-		end
-	end
 end
 
 -- Slide markers to where the plan has them now (after the leader moves one, or a plan arrives).
 local function ApplySpots()
-	if anim then   -- finish a running slide first, or the boss would stop halfway
-		for _, mv in ipairs(anim.moves) do Place(mv[1], mv[4], mv[5]) end
-		anim = nil
-	end
+	if pull then return end   -- not under your hands; it catches up when you let go
+	FinishSlide()             -- or the boss would stop halfway
 	local b, moves = ns.Boss(), {}
+	if win.boss ~= b.id then return end   -- the stage is about to change anyway
+	shown = ns.Layout(b, step, ns.PlanFor(b.id))
 	local function Check(m)
-		if m:IsShown() and m.gx and not m.drag then
-			local x, y = Target(b, m.g, m.n, m.gx, m.gy)
-			if x ~= m.x or y ~= m.y then moves[#moves + 1] = { m, m.x, m.y, x, y } end
-		end
+		local s = m:IsShown() and shown.spot[m.g .. m.n]
+		if s and (s[1] ~= m.x or s[2] ~= m.y) then moves[#moves + 1] = { m, m.x, m.y, s[1], s[2] } end
 	end
 	Check(bossMark)
 	for _, m in ipairs(markers) do Check(m) end
+	DrawPieces()
 	if #moves > 0 then anim = { moves = moves, t = 0 } end
 end
 
@@ -642,7 +858,7 @@ function ns.RefreshNames()
 	for _, m in ipairs(markers) do
 		if m:IsShown() and m.g then m.name:SetText(ns.NameFor(m.g, m.n) or "") end
 	end
-	if diagram then ApplySpots(); DrawExtras() end
+	if diagram then ApplySpots(); diagram:EnableMouse(ns.CanPlan()) end
 	if not planText then return end
 	local b = ns.Boss()
 	local plan, from = ns.PlanFor(b.id)
@@ -657,7 +873,7 @@ function ns.RefreshNames()
 		t = grouped and "No plan yet: names come from group roles." or "No plan yet."
 	end
 	if can then
-		t = t .. " Click a marker to put someone on it, drag it (or the boss) to move it."
+		t = t .. " Drag anything on the map to move it, click it for more, right-click an empty spot to add."
 		if grouped then
 			local n, total = ns.AddonUsers()
 			t = t .. "  " .. n .. " of " .. total .. " have the addon."
@@ -808,6 +1024,7 @@ local function Build()
 	win:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 	win:SetScript("OnShow", function() ns.Refresh() end)
+	win:SetScript("OnHide", function() pull, hot = nil, nil end)
 	tinsert(UISpecialFrames, "PytteRaidGuideFrame")   -- Esc closes it
 
 	Fill(win, "bg", 0.97):SetAllPoints()
@@ -871,11 +1088,9 @@ local function Build()
 	arenaTex = diagram:CreateTexture(nil, "BACKGROUND", nil, -1)   -- the real room, top-down
 	arenaTex:SetAllPoints()
 	arenaTex:SetTexCoord(0, 1, 0, 0.75)
-	scene = diagram:CreateTexture(nil, "BACKGROUND", nil, 0)      -- this stage's danger zones and boss, see-through
-	scene:SetAllPoints()
-	scene:SetTexCoord(0, 1, 0, 0.75)
 	Border(diagram)("line")
-	diagram:SetScript("OnUpdate", function(_, elapsed)
+	diagram:SetScript("OnUpdate", function(self, elapsed)
+		if pull then Pulling() elseif self.over and shown and ns.CanPlan() then Hover() end
 		if anim then
 			anim.t = anim.t + elapsed / 0.7
 			local p = math.min(1, anim.t)
@@ -889,6 +1104,11 @@ local function Build()
 	local capFrame = CreateFrame("Frame", nil, fight)
 	capFrame:SetPoint("TOPLEFT", diagram, "BOTTOMLEFT", 0, -8)
 	MakeBossMark()
+	MapMouse()
+	local add = Button(diagram, "+ Add", 56, function() AddMenu(200, 150) end, 22)
+	add:SetPoint("TOPRIGHT", -6, -6)
+	add:SetFrameLevel(diagram:GetFrameLevel() + 12)
+	planButtons[1] = add
 	capFrame:SetSize(DIAG_W, 44)
 	caption = Text(capFrame, 13, "fg")
 	caption:SetAllPoints()
@@ -896,7 +1116,7 @@ local function Build()
 	local legend = Text(fight, 11, "muted")
 	legend:SetPoint("TOPLEFT", capFrame, "BOTTOMLEFT", 0, -4)
 	legend:SetText(RoleIcon("t", 15) .. " tank   " .. RoleIcon("h", 15) .. " healer   " .. RoleIcon("m", 15) .. " melee   " .. RoleIcon("r", 15)
-		.. " ranged   |TInterface\\TargetingFrame\\UI-RaidTargetingIcon_3:15:15|t add   |cffff7466Red|r danger")
+		.. " ranged   |T" .. MEDIA .. "add.png:15:15|t add   |cffff7466Red|r danger")
 	planText = Text(fight, 12, "fg")
 	planText:SetPoint("TOPLEFT", legend, "BOTTOMLEFT", 0, -8)
 	planText:SetWidth(DIAG_W)

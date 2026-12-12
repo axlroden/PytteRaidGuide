@@ -19,5 +19,6 @@ Libs\LibDBIcon-1.0\lib.xml
 Data.lua
 Core.lua
 Sync.lua
+Layout.lua
 UI.lua
 Launcher.lua
