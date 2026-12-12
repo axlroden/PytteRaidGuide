@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Guides checked against raid streams: Council of Thorns (keep Baelin 40 yards from the raid, with a new diagram), The Wild King (stack for the spider, spread out for the lizard) and Well of Sorrow (stand still in the pool to clear your stacks).
+
 ## 1.0.5
 
 - Raid notes work with Method Raid Tools. People who have that and not this addon get your note in their MRT window: the boss's note with the whole raid's note under it, with names filled in and times counting down.
