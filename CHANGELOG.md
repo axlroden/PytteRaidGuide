@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - Every target in a fight has its own portrait on the map: the four Council druids, the Battalion commanders, both spiders, totems, Huntresses, Tears and more. Their live heads are side by side at the top.
 - Put a raid marker on any boss or add: click it on the map. The mark stays on that target through every stage, and the group sees it.
