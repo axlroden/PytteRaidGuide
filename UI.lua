@@ -242,7 +242,7 @@ end
 -------------------------------------------------------------------------------
 local sideButtons, raidButtons, tabButtons, stageButtons, markers = {}, {}, {}, {}, {}
 local panes = {}
-local diagram, arenaTex, scene, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
+local diagram, arenaTex, scene, bossMark, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
 local kind = "All"
 local step, anim = 1, nil
 
@@ -254,7 +254,45 @@ local function Pane(name)
 	return f
 end
 
-local function MarkerSize(raid) return raid == "onyxia" and 11 or raid == "hyjal" and 14 or 17 end
+local function MarkerSize(raid) return raid == "onyxia" and 20 or raid == "hyjal" and 26 or 32 end
+
+-- The game's own art: the Group Finder's role icons, and boss portraits drawn from the creature's model.
+local ROLE_ATLAS = { t = "UI-LFG-RoleIcon-Tank", h = "UI-LFG-RoleIcon-Healer", m = "UI-LFG-RoleIcon-DPS", r = "UI-LFG-RoleIcon-RangedDPS" }
+local function RoleIcon(g, size) return "|A:" .. ROLE_ATLAS[g] .. ":" .. size .. ":" .. size .. "|a" end
+
+local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local function Disc(parent, inset, r, g, b, layer, sub)
+	local tex = parent:CreateTexture(nil, layer, nil, sub)
+	tex:SetPoint("TOPLEFT", inset, -inset)
+	tex:SetPoint("BOTTOMRIGHT", -inset, inset)
+	tex:SetColorTexture(r, g, b, 1)
+	local mask = parent:CreateMaskTexture()
+	mask:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAllPoints(tex)
+	tex:AddMaskTexture(mask)
+	return tex
+end
+
+-- A round boss portrait in a ring of the raid's colour. :SetBoss(boss) fills it.
+local function BossFrame(parent, size)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(size, size)
+	local w = math.max(1.5, size / 22)
+	local ring = Disc(f, 0, 1, 1, 1, "ARTWORK", 0)
+	Disc(f, w, 0.04, 0.08, 0.1, "ARTWORK", 1)
+	local face = f:CreateTexture(nil, "ARTWORK", nil, 2)
+	face:SetPoint("TOPLEFT", w, -w)
+	face:SetPoint("BOTTOMRIGHT", -w, w)
+	local round = f:CreateMaskTexture()
+	round:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	round:SetAllPoints(face)
+	face:AddMaskTexture(round)
+	function f:SetBoss(b)
+		ring:SetColorTexture(Hex(ns.raidById[b.raid].color))
+		SetPortraitTextureFromCreatureDisplayID(face, b.display)
+	end
+	return f
+end
 
 -------------------------------------------------------------------------------
 --  The leader's plan: click a marker to put someone on it
@@ -358,6 +396,7 @@ local function Marker(i)
 	local m = markers[i]
 	if m then return m end
 	m = CreateFrame("Frame", nil, diagram)
+	m:SetFrameLevel(diagram:GetFrameLevel() + 5)   -- above the boss
 	m.tex = m:CreateTexture(nil, "ARTWORK")
 	m.tex:SetAllPoints()
 	m.name = Text(m, 10, "fg", "CENTER")
@@ -366,7 +405,7 @@ local function Marker(i)
 	m:EnableMouse(true)
 	m:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(ns.ROLE[self.g] .. " " .. self.n)
+		GameTooltip:AddLine(RoleIcon(self.g, 18) .. " " .. ns.ROLE[self.g] .. " " .. self.n)
 		local name = ns.NameFor(self.g, self.n)
 		if name then GameTooltip:AddLine(name, 1, 1, 1) end
 		if ns.CanPlan() then GameTooltip:AddLine("Click to choose who stands here, drag to move it", 0.55, 0.94, 0.74) end
@@ -410,10 +449,15 @@ local function ShowStage(i, instant)
 	for j, btn in ipairs(stageButtons) do btn:Mark(j == step) end
 	local size = MarkerSize(b.raid)
 	local moves = {}
+	bossMark:SetShown(sc.b ~= nil)
+	if sc.b then
+		bossMark:SetBoss(b)
+		if instant or not bossMark.x then Place(bossMark, sc.b[1], sc.b[2]) else moves[1] = { bossMark, bossMark.x, bossMark.y, sc.b[1], sc.b[2] } end
+	end
 	for j, t in ipairs(sc.tok) do
 		local m = Marker(j)
 		m:SetSize(size, size)
-		m.tex:SetTexture(MEDIA .. "tokens\\" .. t[1] .. ".png")
+		m.tex:SetAtlas(ROLE_ATLAS[t[1]])
 		m.g, m.n, m.gx, m.gy = t[1], t[2], t[3], t[4]
 		m.name:SetText(ns.NameFor(t[1], t[2]) or "")
 		local x, y = Target(b, t[1], t[2], t[3], t[4])
@@ -426,6 +470,10 @@ end
 
 -- Slide markers to where the plan has them now (after the leader moves one, or a plan arrives).
 local function ApplySpots()
+	if anim then   -- finish a running slide first, or the boss would stop halfway
+		for _, mv in ipairs(anim.moves) do Place(mv[1], mv[4], mv[5]) end
+		anim = nil
+	end
 	local b, moves = ns.Boss(), {}
 	for _, m in ipairs(markers) do
 		if m:IsShown() and m.g and not m.drag then
@@ -476,7 +524,7 @@ local function FillGuide(b)
 	local rc = ns.raidById[b.raid].color
 	local t = Line("The plan", b.lead, rc)
 	for _, s in ipairs(b.steps) do t = t .. Line(s[1], s[2], rc) end
-	t = t .. "|cff69b1ffTanks:|r " .. b.tank .. "\n|cff74e39cHealers:|r " .. b.heal .. "\n|cffffb25cDPS:|r " .. b.dps .. "\n\n"
+	t = t .. RoleIcon("t", 16) .. " |cff69b1ffTanks:|r " .. b.tank .. "\n" .. RoleIcon("h", 16) .. " |cff74e39cHealers:|r " .. b.heal .. "\n" .. RoleIcon("m", 16) .. " |cffffb25cDPS:|r " .. b.dps .. "\n\n"
 	t = t .. Line(b.locked and "Caution" or "What wipes you", b.die, "ff7466")
 	if #b.timeline > 0 then t = t .. Line("When things happen", table.concat(b.timeline, "\n"), rc) end
 	if #b.prep > 0 then t = t .. Line("Bring", "- " .. table.concat(b.prep, "\n- "), rc) end
@@ -568,14 +616,14 @@ function ns.Refresh()
 		btn:SetShown(x ~= nil)
 		if x then
 			btn.boss = x.id
-			btn.icon:SetTexture(MEDIA .. "emblems\\" .. x.id .. ".png")
+			btn.icon:SetBoss(x)
 			btn.text:SetText(x.name .. (x.locked and " |cff9d9d9d(sealed)|r" or ""))
 			btn:Mark(x.id == b.id)
 		end
 	end
-	emblem:SetTexture(MEDIA .. "emblems\\" .. b.id .. ".png")
+	emblem:SetBoss(b)
 	nameText:SetText(b.name)
-	subText:SetText("|cff" .. raid.color .. raid.name .. ", " .. b.wing .. "|r   " .. table.concat(b.types, ", ") .. "   |cff9d9d9d" .. b.biomes .. "|r")
+	subText:SetText("|cff" .. raid.color .. raid.name .. ", " .. b.wing .. "|r   " .. b.types .. "   " .. b.biomes)
 	bringText:SetText(b.locked and ("|cffc7b2ffStill sealed: this guide comes from game files, not real pulls.|r")
 		or (raid.size .. " players: " .. b.bring .. ". Kills take " .. b.time:lower() .. "."))
 	for i, btn in ipairs(stageButtons) do
@@ -633,8 +681,7 @@ local function Build()
 	for i = 1, 13 do
 		local btn = Button(win, "", SIDE, function(self) ns.Select(self.boss) end, 36)
 		btn:SetPoint("TOPLEFT", PAD, -HEADER - 32 - (i - 1) * 40)
-		btn.icon = btn:CreateTexture(nil, "ARTWORK")
-		btn.icon:SetSize(30, 30)
+		btn.icon = BossFrame(btn, 30)
 		btn.icon:SetPoint("LEFT", 4, 0)
 		btn.text:ClearAllPoints()
 		btn.text:SetPoint("LEFT", btn.icon, "RIGHT", 8, 0)
@@ -645,8 +692,7 @@ local function Build()
 	end
 
 	-- boss header
-	emblem = win:CreateTexture(nil, "ARTWORK")
-	emblem:SetSize(76, 76)
+	emblem = BossFrame(win, 72)
 	emblem:SetPoint("TOPLEFT", MAIN_X, -HEADER + 4)
 	nameText = Text(win, 24, "fg")
 	nameText:SetPoint("TOPLEFT", emblem, "TOPRIGHT", 12, -6)
@@ -694,13 +740,15 @@ local function Build()
 	end)
 	local capFrame = CreateFrame("Frame", nil, fight)
 	capFrame:SetPoint("TOPLEFT", diagram, "BOTTOMLEFT", 0, -8)
+	bossMark = BossFrame(diagram, 62)
 	capFrame:SetSize(DIAG_W, 44)
 	caption = Text(capFrame, 13, "fg")
 	caption:SetAllPoints()
 	Linkable(capFrame)
 	local legend = Text(fight, 11, "muted")
 	legend:SetPoint("TOPLEFT", capFrame, "BOTTOMLEFT", 0, -4)
-	legend:SetText("|cff69b1ffSquare|r tank   |cff74e39cCross|r healer   |cffffb25cTriangle|r melee   |cffffe58cDot|r ranged   |cffd3a0ffDiamond|r add   |cffff7466Red|r danger")
+	legend:SetText(RoleIcon("t", 15) .. " tank   " .. RoleIcon("h", 15) .. " healer   " .. RoleIcon("m", 15) .. " melee   " .. RoleIcon("r", 15)
+		.. " ranged   |TInterface\\TargetingFrame\\UI-RaidTargetingIcon_3:15:15|t add   |cffff7466Red|r danger")
 	planText = Text(fight, 12, "fg")
 	planText:SetPoint("TOPLEFT", legend, "BOTTOMLEFT", 0, -8)
 	planText:SetWidth(DIAG_W)

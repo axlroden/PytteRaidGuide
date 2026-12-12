@@ -3,6 +3,9 @@
 ## Unreleased
 
 - The diagrams now show the real boss rooms from above, with the danger zones and markers on top.
+- Bosses show their real portraits, in the list and on the diagrams.
+- Tank, healer, melee and ranged markers use the game's role icons; enemy types and biomes have icons too.
+- New addon icon.
 
 ## 1.0.0
 
