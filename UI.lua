@@ -274,6 +274,37 @@ local function Disc(parent, inset, r, g, b, layer, sub)
 end
 
 -- A round boss portrait in a ring of the raid's colour. :SetBoss(boss) fills it.
+-- The boss's live 3D head: the same model and camera as a unit portrait, but moving.
+local function LiveHead(parent, size)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(size, size)
+	Fill(f, "panel"):SetAllPoints()
+	local model = CreateFrame("PlayerModel", nil, f)
+	model:SetPoint("TOPLEFT", 1, -1)
+	model:SetPoint("BOTTOMRIGHT", -1, 1)
+	local over = CreateFrame("Frame", nil, f)
+	over:SetAllPoints()
+	over:SetFrameLevel(model:GetFrameLevel() + 1)
+	local edge = Border(over)
+	local function Aim()   -- the game's portrait camera, moved back and centred per boss: it often sits too close
+		local face = f.boss and f.boss.face or { 1.2, 0, 0 }
+		model:SetPortraitZoom(1)
+		model:SetCamDistanceScale(face[1])
+		model:SetViewTranslation(face[2] * size, -face[3] * size)
+	end
+	if model:HasScript("OnModelLoaded") then model:SetScript("OnModelLoaded", Aim) end   -- the camera only sticks once the model is there
+	model:SetScript("OnShow", function() if f.boss then model:SetDisplayInfo(f.boss.display); Aim() end end)
+	function f:SetBoss(b)
+		if self.boss == b then return end
+		self.boss = b
+		edge(nil, Hex(ns.raidById[b.raid].color))
+		model:ClearModel()
+		model:SetDisplayInfo(b.display)
+		Aim()
+	end
+	return f
+end
+
 local function BossFrame(parent, size)
 	local f = CreateFrame("Frame", nil, parent)
 	f:SetSize(size, size)
@@ -472,6 +503,8 @@ local function Marker(i)
 	return m
 end
 
+local DrawExtras   -- the plan's drawings; defined below
+
 -- Shows stage i of the boss; markers slide to their new spots.
 local function ShowStage(i, instant)
 	local b = ns.Boss()
@@ -503,7 +536,85 @@ local function ShowStage(i, instant)
 		m:Show()
 	end
 	for j = #sc.tok + 1, #markers do markers[j]:Hide() end
+	DrawExtras()
 	anim = #moves > 0 and { moves = moves, t = 0 } or nil
+end
+
+-- The plan's drawings on this stage: raid markers, circles, arrows and words.
+local INK = { r = { 1, 0.45, 0.4 }, g = { 0.55, 0.94, 0.74 }, b = { 0.62, 0.82, 1 } }
+local low, high, lines, discs, marks, words = nil, nil, {}, {}, {}, {}
+function DrawExtras()
+	if not low then
+		low, high = CreateFrame("Frame", nil, diagram), CreateFrame("Frame", nil, diagram)
+		low:SetAllPoints(); high:SetAllPoints()
+		low:SetFrameLevel(diagram:GetFrameLevel() + 2)     -- circles lie under the boss and the raid
+		high:SetFrameLevel(diagram:GetFrameLevel() + 8)    -- the rest goes on top
+	end
+	for _, pool in ipairs({ lines, discs, marks, words }) do for _, o in ipairs(pool) do o:Hide() end end
+	local nl, nd, nm, nw = 0, 0, 0, 0
+	local sx, sy = DIAG_W / 400, DIAG_H / 300
+	local function Line(x, y, u, v, c, w)
+		nl = nl + 1
+		local l = lines[nl] or high:CreateLine(nil, "ARTWORK")
+		lines[nl] = l
+		l:SetThickness(w)
+		l:SetColorTexture(c[1], c[2], c[3], 1)
+		l:SetStartPoint("TOPLEFT", diagram, x * sx, -y * sy)
+		l:SetEndPoint("TOPLEFT", diagram, u * sx, -v * sy)
+		l:Show()
+	end
+	local function Word(x, y, text)
+		nw = nw + 1
+		local t = words[nw]
+		if not t then t = Text(high, 14, "fg", "CENTER"); t:SetFont(STANDARD_TEXT_FONT, 14, "OUTLINE"); words[nw] = t end
+		t:ClearAllPoints()
+		t:SetPoint("CENTER", diagram, "TOPLEFT", x * sx, -y * sy)
+		t:SetText(text)
+		t:Show()
+	end
+	local b = ns.Boss()
+	for _, d in ipairs(ns.Drawings(b.id, step)) do
+		local kind, x, y, rest = d[2]:match("^(%a%w?),(%-?%d+),(%-?%d+),?(.*)$")
+		x, y = tonumber(x), tonumber(y)
+		local what = kind and kind:sub(1, 1)
+		local c = INK[kind and kind:sub(2, 2) or ""] or INK.r
+		if what == "s" then
+			nm = nm + 1
+			local m = marks[nm] or high:CreateTexture(nil, "ARTWORK")
+			marks[nm] = m
+			m:SetSize(30, 30)
+			m:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. (tonumber(kind:sub(2, 2)) or 8))
+			m:ClearAllPoints()
+			m:SetPoint("CENTER", diagram, "TOPLEFT", x * sx, -y * sy)
+			m:Show()
+		elseif what == "c" and tonumber(rest) then
+			local r = math.min(300, tonumber(rest))
+			nd = nd + 1
+			local f = discs[nd]
+			if not f then f = CreateFrame("Frame", nil, low); f.fill = Disc(f, 0, 1, 1, 1, "ARTWORK"); discs[nd] = f end
+			f:SetSize(2 * r * sx, 2 * r * sy)
+			f:ClearAllPoints()
+			f:SetPoint("CENTER", diagram, "TOPLEFT", x * sx, -y * sy)
+			f.fill:SetColorTexture(c[1], c[2], c[3], 0.22)
+			f:Show()
+			for i = 1, 36 do   -- the outline
+				local p, q = (i - 1) * math.pi / 18, i * math.pi / 18
+				Line(x + r * math.cos(p), y + r * math.sin(p), x + r * math.cos(q), y + r * math.sin(q), c, 2)
+			end
+			if b.ypu then Word(x, y, math.floor(r * b.ypu + 0.5) .. " yd") end
+		elseif what == "a" then
+			local u, v = rest:match("^(%-?%d+),(%-?%d+)$")
+			u, v = tonumber(u), tonumber(v)
+			if u and v then
+				local a = math.atan2(v - y, u - x)
+				Line(x, y, u, v, c, 4)
+				Line(u + 10 * math.cos(a + 2.6), v + 10 * math.sin(a + 2.6), u, v, c, 4)
+				Line(u + 10 * math.cos(a - 2.6), v + 10 * math.sin(a - 2.6), u, v, c, 4)
+			end
+		elseif what == "w" then
+			Word(x, y, rest)
+		end
+	end
 end
 
 -- Slide markers to where the plan has them now (after the leader moves one, or a plan arrives).
@@ -531,7 +642,7 @@ function ns.RefreshNames()
 	for _, m in ipairs(markers) do
 		if m:IsShown() and m.g then m.name:SetText(ns.NameFor(m.g, m.n) or "") end
 	end
-	if diagram then ApplySpots() end
+	if diagram then ApplySpots(); DrawExtras() end
 	if not planText then return end
 	local b = ns.Boss()
 	local plan, from = ns.PlanFor(b.id)
@@ -732,7 +843,7 @@ local function Build()
 	end
 
 	-- boss header
-	emblem = BossFrame(win, 72)
+	emblem = LiveHead(win, 78)
 	emblem:SetPoint("TOPLEFT", MAIN_X, -HEADER + 4)
 	nameText = Text(win, 24, "fg")
 	nameText:SetPoint("TOPLEFT", emblem, "TOPRIGHT", 12, -6)
@@ -794,6 +905,7 @@ local function Build()
 		{ "Fill from roles", function() ns.FillFromRoles(ns.Boss().id) end },
 		{ "Clear names", function() ns.ClearNames(ns.Boss().id) end },
 		{ "Reset spots", function() ns.ResetSpots(ns.Boss().id) end },
+		{ "Import / export", function() ns.ShowText() end },
 		{ "Send now", function() ns.SendAllPlans() end, true },
 	}) do
 		local btn = Button(fight, def[1], 10, def[2], 22)
@@ -869,6 +981,67 @@ local function Build()
 		tg:SetPoint("BOTTOMLEFT", x, PAD - 2)
 		x = x + tg:GetWidth() + 22
 	end
+end
+
+-- One box for both: it opens with this raid's plans as text, ready to copy; paste over it to load others.
+local textBox
+function ns.ShowText()
+	if not textBox then
+		local f = CreateFrame("Frame", "PytteRaidGuideTextFrame", win)
+		f:SetSize(520, 300)
+		f:SetPoint("CENTER")
+		f:SetFrameStrata("DIALOG")
+		f:EnableMouse(true)
+		Fill(f, "bg", 1):SetAllPoints()
+		Border(f)("accent")
+		tinsert(UISpecialFrames, "PytteRaidGuideTextFrame")
+		local title = Text(f, 16, "fg")
+		title:SetPoint("TOPLEFT", 14, -12)
+		title:SetText("Import or export raid plans")
+		local help = Text(f, 12, "muted")
+		help:SetPoint("TOPLEFT", 14, -36)
+		help:SetWidth(490)
+		f.help = help
+		local well = CreateFrame("Frame", nil, f)
+		well:SetPoint("TOPLEFT", 14, -74)
+		well:SetPoint("BOTTOMRIGHT", -14, 48)
+		Fill(well, "panel"):SetAllPoints()
+		Border(well)("line")
+		local scroll = CreateFrame("ScrollFrame", nil, well)
+		scroll:SetPoint("TOPLEFT", 6, -6)
+		scroll:SetPoint("BOTTOMRIGHT", -6, 6)
+		local box = CreateFrame("EditBox", nil, scroll)
+		box:SetMultiLine(true)
+		box:SetAutoFocus(false)
+		box:SetMaxLetters(0)
+		box:SetFont(STANDARD_TEXT_FONT, 12, "")
+		box:SetWidth(476)
+		box:SetScript("OnEscapePressed", function() f:Hide() end)
+		scroll:SetScrollChild(box)
+		scroll:EnableMouseWheel(true)
+		scroll:SetScript("OnMouseWheel", function(self, d) self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - d * 30))) end)
+		well:EnableMouse(true)
+		well:SetScript("OnMouseDown", function() box:SetFocus() end)
+		f.box = box
+		local load = Button(f, "Load this plan", 120, function()
+			local n, first = ns.Import(box:GetText())
+			if not n then help:SetText("|cffff7466" .. first .. "|r") return end
+			f:Hide()
+			ns.Select(first, "fight")
+			ns.Print(n == 1 and ("Loaded the plan for " .. ns.byId[first].name .. ".") or ("Loaded plans for " .. n .. " bosses."))
+		end)
+		load:SetPoint("BOTTOMRIGHT", -14, 12)
+		local close = Button(f, "Close", 80, function() f:Hide() end)
+		close:SetPoint("RIGHT", load, "LEFT", -8, 0)
+		textBox = f
+	end
+	local raid = ns.Boss().raid
+	local text = ns.Export(raid)
+	textBox.help:SetText((text ~= "" and "These are your " .. ns.raidById[raid].name .. " plans: press Ctrl+C to copy them. " or "") .. "To load a plan, paste its text here with Ctrl+V and press Load this plan.")
+	textBox.box:SetText(text)
+	textBox:Show()
+	textBox.box:SetFocus()
+	textBox.box:HighlightText()
 end
 
 function ns.Show()

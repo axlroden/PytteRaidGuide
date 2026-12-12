@@ -172,6 +172,7 @@ SLASH_PYTTERAIDGUIDE1, SLASH_PYTTERAIDGUIDE2 = "/raidguide", "/prg"
 SlashCmdList.PYTTERAIDGUIDE = function(msg)
 	msg = strtrim(msg or ""):lower()
 	if msg == "" then ns.Toggle() return end
+	if msg == "import" or msg == "export" then ns.Show(); ns.ShowText() return end
 	if msg == "post" then ns.Post(ns.Boss()) return end
 	for _, b in ipairs(ns.BOSSES) do
 		if b.id == msg or b.name:lower():find(msg, 1, true) then
@@ -180,5 +181,5 @@ SlashCmdList.PYTTERAIDGUIDE = function(msg)
 			return
 		end
 	end
-	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg post sends its plan to the group.")
+	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg post sends its plan to the group, /prg import loads or copies raid plans.")
 end

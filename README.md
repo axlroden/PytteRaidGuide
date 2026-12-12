@@ -10,7 +10,7 @@ One-minute boss guides for the WoW Forever raids, in the game: Hyjal Summit, Bar
 
 The guide switches to the boss you pull. **Post plan to raid** sends a one-line plan to raid chat.
 
-Open it with `/prg` (or `/raidguide`) or the minimap button. `/prg <boss>` opens a boss; `/prg post` posts its plan.
+Open it with `/prg` (or `/raidguide`) or the minimap button. `/prg <boss>` opens a boss; `/prg post` posts its plan. `/prg import` loads a raid plan from text, or copies yours.
 
 ## Where the guides come from
 

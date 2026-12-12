@@ -149,8 +149,9 @@ end
 
 -- A plan holds names ("t1" = "Bob") and moved spots ("@2t1" = "120,45": stage 2, tank 1, in the
 -- diagrams' 400x300 coordinates). Both travel in the same messages.
-local function IsSpot(key) return key:sub(1, 1) == "@" end
-local function ValidKey(key) return key:match("^%a%d+$") or key:match("^@%d+%a%d+$") end
+-- "#2x1" = a drawing on stage 2: "s8,200,40" raid marker, "cr,x,y,radius" circle, "ag,x,y,x2,y2" arrow, "w,x,y,words" text.
+local function IsSpot(key) return key:sub(1, 1) == "@" or key:sub(1, 1) == "#" end   -- anything that isn't a name
+local function ValidKey(key) return key:match("^%a%d+$") or key:match("^@%d+%a%d+$") or key:match("^#%d+x%d+$") end
 
 -- Put name on slot ("t1", "h2" ...); nil clears it. A name stands on one marker per boss.
 function ns.Assign(bossId, slot, name)
@@ -184,7 +185,7 @@ function ns.HasNames(plan)
 	return false
 end
 
--- Put every moved marker of a boss back where the guide has it.
+-- Put every moved marker of a boss back where the guide has it, and wipe the drawings.
 function ns.ResetSpots(bossId)
 	local plan = Editable(bossId)
 	for k in pairs(plan) do if IsSpot(k) then plan[k] = nil end end
@@ -197,6 +198,54 @@ function ns.FillFromRoles(bossId)
 	for k in pairs(plan) do if not IsSpot(k) then plan[k] = nil end end
 	for _, s in ipairs(ns.Slots(ns.byId[bossId])) do plan[s.key] = ns.AutoName(s.g, s.n) end
 	Changed(bossId)
+end
+
+-- The drawings of a stage, as { key, value } in order.
+function ns.Drawings(bossId, stage)
+	local plan, list, head = ns.PlanFor(bossId), {}, "#" .. stage .. "x"
+	for k, v in pairs(plan or {}) do if k:sub(1, #head) == head then list[#list + 1] = { tonumber(k:sub(#head + 1)) or 0, v } end end
+	table.sort(list, function(a, b) return a[1] < b[1] end)
+	return list
+end
+
+-------------------------------------------------------------------------------
+--  Plans as text, to share outside the game:  PRG1!bandalar!t1=Bob;@1t1=200,40!anara!...
+-------------------------------------------------------------------------------
+function ns.Export(raid)
+	local out = "PRG1"
+	for _, b in ipairs(ns.BossesOf(raid)) do
+		local parts = {}
+		for k, v in pairs(ns.PlanFor(b.id) or {}) do parts[#parts + 1] = k .. "=" .. v end
+		table.sort(parts)
+		if #parts > 0 then out = out .. "!" .. b.id .. "!" .. table.concat(parts, ";") end
+	end
+	return out ~= "PRG1" and out or ""
+end
+
+-- Returns how many bosses were loaded and the first one, or nil and what is wrong.
+function ns.Import(text)
+	if not ns.CanPlan() then return nil, "Only the raid leader and assistants can load a plan." end
+	local fields = { strsplit("!", strtrim(text or "")) }
+	if fields[1] ~= "PRG1" then return nil, "That isn't a plan. It should start with PRG1." end
+	local n, first = 0, nil
+	for i = 2, #fields - 1, 2 do
+		local b = ns.byId[fields[i]]
+		if b then
+			local plan = {}
+			for entry in fields[i + 1]:gmatch("[^;]+") do
+				local key, value = entry:match("^([^=]+)=(.+)$")
+				value = value and value:gsub("[~|%c]", "")
+				if key and ValidKey(key) and value ~= "" and #value <= 90 then plan[key] = value end
+			end
+			if next(plan) then
+				ns.db.plans[b.id] = plan
+				Changed(b.id)
+				n, first = n + 1, first or b.id
+			end
+		end
+	end
+	if n == 0 then return nil, "There are no plans for these raids in that text." end
+	return n, first
 end
 
 -- Clear the names; moved spots stay.
