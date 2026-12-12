@@ -6,6 +6,7 @@
 - Bosses show their real portraits, in the list and on the diagrams.
 - Tank, healer, melee and ranged markers use the game's role icons; enemy types and biomes have icons too.
 - New addon icon.
+- The raid leader can drag the boss too; its breath, circles and charges move with it, and the group sees it.
 
 ## 1.0.0
 

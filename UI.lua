@@ -242,7 +242,7 @@ end
 -------------------------------------------------------------------------------
 local sideButtons, raidButtons, tabButtons, stageButtons, markers = {}, {}, {}, {}, {}
 local panes = {}
-local diagram, arenaTex, scene, bossMark, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
+local diagram, arenaTex, scene, bossMark, bossFx, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
 local kind = "All"
 local step, anim = 1, nil
 
@@ -367,6 +367,10 @@ local function Place(m, x, y)
 	m.x, m.y = x, y
 	m:ClearAllPoints()
 	m:SetPoint("CENTER", diagram, "TOPLEFT", x * DIAG_W / 400, -y * DIAG_H / 300)
+	if m == bossMark then   -- its breath, circles and charges go where it goes
+		bossFx:ClearAllPoints()
+		bossFx:SetPoint("TOPLEFT", diagram, "TOPLEFT", (x - m.gx) * DIAG_W / 400, -(y - m.gy) * DIAG_H / 300)
+	end
 end
 
 -- Where marker slot g..n stands on the current stage: the plan's spot if it was moved, else the guide's.
@@ -392,27 +396,11 @@ local function Drag(self)
 	Place(self, math.max(0, math.min(400, d.x + dx * 400 / DIAG_W)), math.max(0, math.min(300, d.y - dy * 300 / DIAG_H)))
 end
 
-local function Marker(i)
-	local m = markers[i]
-	if m then return m end
-	m = CreateFrame("Frame", nil, diagram)
-	m:SetFrameLevel(diagram:GetFrameLevel() + 5)   -- above the boss
-	m.tex = m:CreateTexture(nil, "ARTWORK")
-	m.tex:SetAllPoints()
-	m.name = Text(m, 10, "fg", "CENTER")
-	m.name:SetPoint("TOP", m, "BOTTOM", 0, -1)
-	m.name:SetShadowOffset(1, -1)
-	m:EnableMouse(true)
-	m:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(RoleIcon(self.g, 18) .. " " .. ns.ROLE[self.g] .. " " .. self.n)
-		local name = ns.NameFor(self.g, self.n)
-		if name then GameTooltip:AddLine(name, 1, 1, 1) end
-		if ns.CanPlan() then GameTooltip:AddLine("Click to choose who stands here, drag to move it", 0.55, 0.94, 0.74) end
-		GameTooltip:Show()
-	end)
-	m:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	m:SetScript("OnMouseDown", function(self, button)
+-- Lets planners drag f; a click that isn't a drag calls onClick(f).
+local function Movable(f, onClick)
+	f:EnableMouse(true)
+	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	f:SetScript("OnMouseDown", function(self, button)
 		if button ~= "LeftButton" or not ns.CanPlan() then return end
 		if anim then   -- finish any slide first, so every marker is where it says it is
 			for _, mv in ipairs(anim.moves) do Place(mv[1], mv[4], mv[5]) end
@@ -423,17 +411,63 @@ local function Marker(i)
 		self:SetScript("OnUpdate", Drag)
 		GameTooltip:Hide()
 	end)
-	m:SetScript("OnMouseUp", function(self)
+	f:SetScript("OnMouseUp", function(self)
 		local d = self.drag
 		if not d then return end
 		self.drag = nil
 		self:SetScript("OnUpdate", nil)
-		if d.moved then
-			ns.Move(ns.Boss().id, step, self.g .. self.n, self.x, self.y)
-		else
-			MarkerMenu(self)
-		end
+		if d.moved then ns.Move(ns.Boss().id, step, self.g .. self.n, self.x, self.y) else onClick(self) end
 	end)
+end
+
+-- The boss on the diagram: drag it like a marker; a click offers to put it back once it has been moved.
+local function MakeBossMark()
+	local clip = CreateFrame("Frame", nil, diagram)   -- keeps a moved breath inside the picture
+	clip:SetAllPoints()
+	clip:SetClipsChildren(true)
+	bossFx = CreateFrame("Frame", nil, clip)
+	bossFx:SetSize(DIAG_W, DIAG_H)
+	bossFx.tex = bossFx:CreateTexture(nil, "ARTWORK")
+	bossFx.tex:SetAllPoints()
+	bossFx.tex:SetTexCoord(0, 1, 0, 0.75)
+	bossMark = BossFrame(diagram, 62)
+	bossMark:SetFrameLevel(diagram:GetFrameLevel() + 3)
+	bossMark.g, bossMark.n = "b", 1
+	Movable(bossMark, function(self)
+		local b = ns.Boss()
+		if not ns.Spot(b.id, step, "b1") then return end
+		MenuUtil.CreateContextMenu(self, function(_, root)
+			root:CreateTitle(b.name)
+			root:CreateButton("Put it back where the guide has it", function() ns.Move(b.id, step, "b1", nil) end)
+		end)
+	end)
+	bossMark:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(ns.Boss().name)
+		if ns.CanPlan() then GameTooltip:AddLine("Drag to move the boss", 0.55, 0.94, 0.74) end
+		GameTooltip:Show()
+	end)
+end
+
+local function Marker(i)
+	local m = markers[i]
+	if m then return m end
+	m = CreateFrame("Frame", nil, diagram)
+	m:SetFrameLevel(diagram:GetFrameLevel() + 5)   -- above the boss
+	m.tex = m:CreateTexture(nil, "ARTWORK")
+	m.tex:SetAllPoints()
+	m.name = Text(m, 10, "fg", "CENTER")
+	m.name:SetPoint("TOP", m, "BOTTOM", 0, -1)
+	m.name:SetShadowOffset(1, -1)
+	m:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(RoleIcon(self.g, 18) .. " " .. ns.ROLE[self.g] .. " " .. self.n)
+		local name = ns.NameFor(self.g, self.n)
+		if name then GameTooltip:AddLine(name, 1, 1, 1) end
+		if ns.CanPlan() then GameTooltip:AddLine("Click to choose who stands here, drag to move it", 0.55, 0.94, 0.74) end
+		GameTooltip:Show()
+	end)
+	Movable(m, MarkerMenu)
 	markers[i] = m
 	return m
 end
@@ -452,8 +486,12 @@ local function ShowStage(i, instant)
 	bossMark:SetShown(sc.b ~= nil)
 	if sc.b then
 		bossMark:SetBoss(b)
-		if instant or not bossMark.x then Place(bossMark, sc.b[1], sc.b[2]) else moves[1] = { bossMark, bossMark.x, bossMark.y, sc.b[1], sc.b[2] } end
+		bossMark.gx, bossMark.gy = sc.b[1], sc.b[2]
+		local x, y = Target(b, "b", 1, sc.b[1], sc.b[2])
+		if instant or not bossMark.x then Place(bossMark, x, y) else moves[1] = { bossMark, bossMark.x, bossMark.y, x, y } end
 	end
+	bossFx:SetShown(sc.b ~= nil and sc.bfx == true)
+	if sc.bfx then bossFx.tex:SetTexture(MEDIA .. "scenes\\" .. sc.img:gsub("^scene_", "") .. "b.png") end
 	for j, t in ipairs(sc.tok) do
 		local m = Marker(j)
 		m:SetSize(size, size)
@@ -475,12 +513,14 @@ local function ApplySpots()
 		anim = nil
 	end
 	local b, moves = ns.Boss(), {}
-	for _, m in ipairs(markers) do
-		if m:IsShown() and m.g and not m.drag then
+	local function Check(m)
+		if m:IsShown() and m.gx and not m.drag then
 			local x, y = Target(b, m.g, m.n, m.gx, m.gy)
 			if x ~= m.x or y ~= m.y then moves[#moves + 1] = { m, m.x, m.y, x, y } end
 		end
 	end
+	Check(bossMark)
+	for _, m in ipairs(markers) do Check(m) end
 	if #moves > 0 then anim = { moves = moves, t = 0 } end
 end
 
@@ -506,7 +546,7 @@ function ns.RefreshNames()
 		t = grouped and "No plan yet: names come from group roles." or "No plan yet."
 	end
 	if can then
-		t = t .. " Click a marker to put someone on it, drag it to move it."
+		t = t .. " Click a marker to put someone on it, drag it (or the boss) to move it."
 		if grouped then
 			local n, total = ns.AddonUsers()
 			t = t .. "  " .. n .. " of " .. total .. " have the addon."
@@ -730,17 +770,14 @@ local function Build()
 			local p = math.min(1, anim.t)
 			local e = p < 0.5 and 2 * p * p or 1 - (-2 * p + 2) ^ 2 / 2
 			for _, mv in ipairs(anim.moves) do
-				local m = mv[1]
-				m:ClearAllPoints()
-				m:SetPoint("CENTER", diagram, "TOPLEFT", (mv[2] + (mv[4] - mv[2]) * e) * DIAG_W / 400, -(mv[3] + (mv[5] - mv[3]) * e) * DIAG_H / 300)
-				if p >= 1 then m.x, m.y = mv[4], mv[5] end
+				Place(mv[1], mv[2] + (mv[4] - mv[2]) * e, mv[3] + (mv[5] - mv[3]) * e)
 			end
 			if p >= 1 then anim = nil end
 		end
 	end)
 	local capFrame = CreateFrame("Frame", nil, fight)
 	capFrame:SetPoint("TOPLEFT", diagram, "BOTTOMLEFT", 0, -8)
-	bossMark = BossFrame(diagram, 62)
+	MakeBossMark()
 	capFrame:SetSize(DIAG_W, 44)
 	caption = Text(capFrame, 13, "fg")
 	caption:SetAllPoints()
