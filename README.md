@@ -2,7 +2,7 @@
 
 One-minute boss guides for the WoW Forever raids, in the game: Hyjal Summit, Barrow Deeps and Onyxia's Lair.
 
-- **Fight:** a diagram of each stage of the fight (click a stage and the markers move to it), plus the plan, what each role does, what wipes you, timings, what to bring and which bonus gear works there.
+- **Fight:** a diagram of each stage of the fight on the real boss room, seen from above, (click a stage and the markers move to it), plus the plan, what each role does, what wipes you, timings, what to bring and which bonus gear works there.
 - **Loot:** every drop with its chance, filtered to your class and spec. Hover for the game's tooltip, Shift-click to link it, Ctrl-click to try it on.
 - **Tier set:** your Tier 1 pieces, set bonuses and where each token drops.
 

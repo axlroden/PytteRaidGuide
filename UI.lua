@@ -242,7 +242,7 @@ end
 -------------------------------------------------------------------------------
 local sideButtons, raidButtons, tabButtons, stageButtons, markers = {}, {}, {}, {}, {}
 local panes = {}
-local diagram, scene, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
+local diagram, arenaTex, scene, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
 local kind = "All"
 local step, anim = 1, nil
 
@@ -404,6 +404,7 @@ local function ShowStage(i, instant)
 	local b = ns.Boss()
 	step = ((i - 1) % #b.scenes) + 1
 	local sc = b.scenes[step]
+	arenaTex:SetTexture(MEDIA .. "arenas\\" .. b.id .. ".png")
 	scene:SetTexture(MEDIA .. "scenes\\" .. sc.img:gsub("^scene_", "") .. ".png")
 	caption:SetText(sc.c)
 	for j, btn in ipairs(stageButtons) do btn:Mark(j == step) end
@@ -670,7 +671,10 @@ local function Build()
 	diagram = CreateFrame("Frame", nil, fight)
 	diagram:SetSize(DIAG_W, DIAG_H)
 	diagram:SetPoint("TOPLEFT", 0, -32)
-	scene = diagram:CreateTexture(nil, "BACKGROUND")
+	arenaTex = diagram:CreateTexture(nil, "BACKGROUND", nil, -1)   -- the real room, top-down
+	arenaTex:SetAllPoints()
+	arenaTex:SetTexCoord(0, 1, 0, 0.75)
+	scene = diagram:CreateTexture(nil, "BACKGROUND", nil, 0)      -- this stage's danger zones and boss, see-through
 	scene:SetAllPoints()
 	scene:SetTexCoord(0, 1, 0, 0.75)
 	Border(diagram)("line")

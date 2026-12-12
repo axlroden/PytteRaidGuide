@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The diagrams now show the real boss rooms from above, with the danger zones and markers on top.
+
 ## 1.0.0
 
 - First version: one-minute guides for all 22 bosses in Hyjal Summit, Barrow Deeps and Onyxia's Lair.
