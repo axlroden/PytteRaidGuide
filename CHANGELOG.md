@@ -3,7 +3,7 @@
 ## Unreleased
 
 - New: the Raid map tab shows the whole raid from above, with every boss where they stand and the doors of the Barrow Deeps. Click a boss to open its guide. `/prg map` opens it.
-- Guides checked against raid streams: Council of Thorns (keep Baelin 40 yards from the raid, with a new diagram), The Wild King (stack for the spider, spread out for the lizard) and Well of Sorrow (stand still in the pool to clear your stacks).
+- Guides checked against raid streams, among them the launch night of Echo, Progress and Numen: Council of Thorns (keep Baelin 40 yards from the raid, with a new diagram; hide from Starsurge), Kathris (tank her near the edge), Nythus (grenades stop the brambles), The Wild King (stack for the spider, spread out for the lizard) and Well of Sorrow (stand still in the pool to clear your stacks).
 
 ## 1.0.5
 
