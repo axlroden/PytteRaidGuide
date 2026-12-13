@@ -1034,7 +1034,16 @@ function ns.Refresh()
 	nameText:ClearAllPoints()
 	nameText:SetPoint("TOPLEFT", emblem[#team], "TOPRIGHT", 12, -6)
 	nameText:SetText(b.name)
-	subText:SetText("|cff" .. raid.color .. raid.name .. ", " .. b.wing .. "|r   " .. b.types .. "   " .. b.biomes)
+	-- the line of raid, types and biomes: with three or four portraits it can run past the window, so names go first, then icons stay
+	local room = W - PAD - (MAIN_X + #team * 76 + 8)
+	local function Short(list) return (list:gsub("(|t) [^|]+", "%1 ")) end
+	local head = "|cff" .. raid.color .. raid.name .. ", " .. b.wing .. "|r   "
+	subText:SetWidth(0)
+	for _, t in ipairs({ { b.types, b.biomes }, { b.types, Short(b.biomes) }, { Short(b.types), Short(b.biomes) } }) do
+		subText:SetText(head .. t[1] .. "   " .. t[2])
+		if subText:GetStringWidth() <= room then break end
+	end
+	subText:SetWidth(room)   -- and never past the edge, whatever the font
 	bringText:SetText(b.locked and ("|cffc7b2ffStill sealed: this guide comes from game files, not real pulls.|r")
 		or (raid.size .. " players: " .. b.bring .. ". Kills take " .. b.time:lower() .. "."))
 	for i, btn in ipairs(stageButtons) do
@@ -1130,6 +1139,7 @@ local function Build()
 	end
 	nameText = Text(win, 24, "fg")
 	subText = Text(win, 12, "fg")
+	subText:SetWordWrap(false)
 	subText:SetPoint("TOPLEFT", nameText, "BOTTOMLEFT", 0, -6)
 	bringText = Text(win, 12, "muted")
 	bringText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -5)

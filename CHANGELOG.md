@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: on fights with several bosses, like the Time-Lost Battalion, the line with enemy types and biomes ran out of the window. It now drops the names and keeps the icons when space is short.
+
 ## 1.0.6
 
 - New: the Raid map tab shows the whole raid from above, with every boss where they stand and the doors of the Barrow Deeps. Click a boss to open its guide. `/prg map` opens it.
