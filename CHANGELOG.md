@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.8
+
+- Fixed: the Council of Thorns guide had Elder Sendariel and Baelin Ashleaf the wrong way round. Sendariel brings Hurricane and the Treants and goes far away; Baelin has the bear form and Maul.
+- Hyjal guides checked against Progress's full video guide: the Battalion swaps at 50% and 35%, Kathris's tethers at 30, 20 and 10%, Mycosis left and Putrefaction right on Ancient of Decay, deadly Ruination on Sylvestris, Singularity in the middle on Anara, and more.
+- More ability timings on the Hyjal timelines and in the starting raid notes (Anara's first two minutes, Council Hurricanes, Gloomlurker's Horrors and first casts on several bosses).
+- Loot drop chances refreshed.
+
 ## 1.0.7
 
 - Fixed: on fights with several bosses, like the Time-Lost Battalion, the line with enemy types and biomes ran out of the window. It now drops the names and keeps the icons when space is short.
