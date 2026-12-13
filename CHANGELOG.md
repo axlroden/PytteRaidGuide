@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.7
 
 - Fixed: on fights with several bosses, like the Time-Lost Battalion, the line with enemy types and biomes ran out of the window. It now drops the names and keeps the icons when space is short.
 
