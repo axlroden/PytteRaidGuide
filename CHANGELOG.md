@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.9
+
+- Hyjal guides checked against a full raid night of The Great Danes: on Old Gloomlurker the off-tank now brings the Foglurker to the boss (diagram too), the Battalion's small adds die first and Arcane Bloom is never dispelled (it jumps), Ancient of Decay tanks swap at two stacks, Heaven's Wrath gives you 6 seconds, and on Anara the raid moves in close for Lunar Cascade's knockbacks.
+
 ## 1.0.8
 
 - Fixed: the Council of Thorns guide had Elder Sendariel and Baelin Ashleaf the wrong way round. Sendariel brings Hurricane and the Treants and goes far away; Baelin has the bear form and Maul.
