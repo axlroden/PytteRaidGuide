@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.8
+## 1.0.10
 
 - Blizzard's item update of 14 December: over 300 raid drops show their new stats and item levels in the loot lists, tooltips and tier sets.
 

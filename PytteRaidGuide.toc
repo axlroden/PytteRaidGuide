@@ -2,7 +2,7 @@
 ## Title: Pytte Raid Guide
 ## Notes: One-minute boss guides for Hyjal Summit, Barrow Deeps and Onyxia's Lair: animated diagrams, tactics, timings and loot. /prg
 ## Author: Pytte
-## Version: 1.0.9
+## Version: 1.0.10
 ## IconTexture: Interface\AddOns\PytteRaidGuide\Media\icon.png
 ## OptionalDeps: NaowhForever
 ## SavedVariables: PytteRaidGuideDB
