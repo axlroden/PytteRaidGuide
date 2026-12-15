@@ -242,6 +242,7 @@ end
 -------------------------------------------------------------------------------
 local sideButtons, raidButtons, tabButtons, stageButtons, markers = {}, {}, {}, {}, {}
 local panes = {}
+local unknownButton
 local diagram, arenaTex, bossMark, caption, guide, guideText, lootScroll, tierScroll, specButton, chipRow, emblem, nameText, subText, bringText
 local kind = "All"
 local step, anim = 1, nil
@@ -937,13 +938,17 @@ local function FillGuide(b)
 	guide:Reset(guideText:GetStringHeight() + 20)
 end
 
+local unknown = false   -- the Loot tab shows raid gear with no boss known yet instead of this boss's
 local function FillLoot(b)
 	local child, spec = lootScroll.child, ns.Spec()
+	if unknownButton then unknownButton:Mark(unknown) end
+	local source = unknown and {} or b.loot
+	if unknown then for _, id in ipairs(ns.UNKNOWN) do source[#source + 1] = { id, 0 } end end
 	for _, r in ipairs(rows) do if r:GetParent() == child then r:Hide() end end
 	specButton.text:SetText(spec and spec.label or "All classes")
 	local want = spec and ns.WANT[spec.key]
 	local list, present = {}, {}
-	for _, d in ipairs(b.loot) do
+	for _, d in ipairs(source) do
 		local id = d[1]
 		if not want or want[id] then
 			present[ns.ITEMS[id].kind] = true
@@ -964,10 +969,10 @@ local function FillLoot(b)
 		if not row then row = ItemRow(child); rows["loot" .. n] = row; rows[#rows + 1] = row end
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", ((n - 1) % 2) * 384, -math.floor((n - 1) / 2) * 46)
-		FillRow(row, d[1], d[2] > 0 and (d[2] .. "%") or "-")
+		FillRow(row, d[1], unknown and "" or d[2] > 0 and (d[2] .. "%") or "-")
 	end
 	lootScroll.empty:SetShown(n == 0)
-	lootScroll.empty:SetText(#b.loot == 0 and ("No loot seen yet: nobody has killed " .. b.name .. ".")
+	lootScroll.empty:SetText(#source == 0 and (unknown and "Every item has a known boss now." or ("No loot seen yet: nobody has killed " .. b.name .. "."))
 		or "Nothing here for your class and spec. Pick All classes to see everything.")
 	lootScroll:Reset(math.ceil(n / 2) * 46 + 10)
 end
@@ -1055,7 +1060,7 @@ function ns.Refresh()
 	for i, btn in ipairs(stageButtons) do
 		if btn:IsShown() then btn:ClearAllPoints(); btn:SetPoint("TOPLEFT", panes.fight, "TOPLEFT", x, 0); x = x + btn:GetWidth() + 6 end
 	end
-	if win.boss ~= b.id then win.boss = b.id; kind = "All"; ShowStage(1, true) end
+	if win.boss ~= b.id then win.boss = b.id; kind = "All"; unknown = false; ShowStage(1, true) end
 	FillGuide(b)
 	ns.RefreshNames()
 	FillLoot(b)
@@ -1237,8 +1242,17 @@ local function Build()
 		end)
 	end)
 	specButton:SetPoint("TOPLEFT")
+	unknownButton = Button(loot, "Boss not known yet", 150, function() unknown = not unknown; kind = "All"; FillLoot(ns.Boss()) end)
+	unknownButton:SetPoint("LEFT", specButton, "RIGHT", 8, 0)
+	unknownButton:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:SetText("Boss not known yet")
+		GameTooltip:AddLine("Raid gear from the game's item lists that nobody has seen drop yet. Maybe from the sealed Barrow Deeps bosses, maybe rare drops.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	unknownButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	local hint = Text(loot, 11, "muted")
-	hint:SetPoint("LEFT", specButton, "RIGHT", 12, 0)
+	hint:SetPoint("LEFT", unknownButton, "RIGHT", 12, 0)
 	hint:SetText("Hover for the tooltip. Shift-click links it in chat, Ctrl-click tries it on.")
 	chipRow = {}
 	local chips = CreateFrame("Frame", nil, loot)
