@@ -74,8 +74,11 @@ local function Canvas(f)
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", 0, -self.y)
 		r:SetWidth(self.width)
-		r.when:SetFont(STANDARD_TEXT_FONT, self.size, "")
-		r.text:SetFont(STANDARD_TEXT_FONT, self.size, "")
+		if r.size ~= self.size then   -- a new font makes the game lay the text out again: only when the size changed
+			r.size = self.size
+			r.when:SetFont(STANDARD_TEXT_FONT, self.size, "")
+			r.text:SetFont(STANDARD_TEXT_FONT, self.size, "")
+		end
 		r:Show()
 		return r
 	end
@@ -130,7 +133,7 @@ local function Wanted(line) return not (ns.db.note.only and line.kind == "other"
 --  The note on screen
 -------------------------------------------------------------------------------
 local note   -- the frame, made on login
-local live   -- in a fight: the rows counting down, { row, entry }
+local live   -- in a fight: the rows counting down, { row, entry, text, soon }
 local shape  -- which lines those are, so the note is only laid out again when they change
 
 local function SettingsMenu(owner)
@@ -176,11 +179,16 @@ local function NextThree(lines, t)
 	return out
 end
 
+-- Runs ten times a second in a fight: the game is only told when a number or its colour really changes.
 local function Countdown()
 	for _, l in ipairs(live) do
 		local left = l.entry.left
-		l.row.when:SetText(left > 0.5 and tostring(math.ceil(left)) or "now")
-		if left <= 5 then l.row.when:SetTextColor(1, 0.45, 0.4) else l.row.when:SetTextColor(1, 0.82, 0) end
+		local text, soon = left > 0.5 and tostring(math.ceil(left)) or "now", left <= 5
+		if l.text ~= text then l.text = text; l.row.when:SetText(text) end
+		if l.soon ~= soon then
+			l.soon = soon
+			if soon then l.row.when:SetTextColor(1, 0.45, 0.4) else l.row.when:SetTextColor(1, 0.82, 0) end
+		end
 	end
 end
 
@@ -190,16 +198,20 @@ local function TimedLines(sections)
 	return timed
 end
 
-local function Layout()
+local Tick
+
+-- keep: the notes as read last time still hold, as only the countdown moved on to other lines or the width changed. Whatever
+-- changes what they say comes through ns.NotesChanged, which reads them again.
+local function Layout(keep)
 	if not note then return end
 	local s = ns.db.note
 	local id = s.boss
 	local inRaid = IsInRaid() and true or false
 	local place = not s.locked or s.where == "always" or (s.where == "group" and IsInGroup()) or inRaid
 	if s.on ~= true or not place then live = nil; note.sections = nil; note:Hide() return end
-	local sections = Sections(id, ns.NoteMe(id))
+	local sections = keep and note.sections or Sections(id, ns.NoteMe(id))
 	if #sections == 0 and s.locked then live = nil; note.sections = nil; note:Hide() return end
-	note.sections = sections
+	if sections ~= note.sections then note.sections, note.timed = sections, TimedLines(sections) end
 	note:EnableMouse(not s.locked)
 	note.grip:SetShown(not s.locked)
 	note.edge(nil, 0, 0, 0)
@@ -214,14 +226,16 @@ local function Layout()
 	local t = ns.PullClock()
 	local _, from = ns.NoteFor(id)
 	note.side:SetText(t and Clock(t) or from and Short(from) ~= Short(UnitName("player")) and (Short(from) .. "'s note") or "")
+	note.second = t and math.floor(t)   -- what the clock shows, which Tick moves on
+	note:SetScript("OnUpdate", t and Tick or nil)   -- outside a fight nothing on the note moves by itself
 	local c = note.canvas
 	c:Begin(s.w - 12, s.size)
 	live, shape = nil, nil
 	if t then
-		live = {}
-		for _, e in ipairs(NextThree(TimedLines(sections), t)) do
+		live, shape = {}, {}
+		for _, e in ipairs(NextThree(note.timed, t)) do
 			live[#live + 1] = { row = c:Line(e.line, e.left), entry = e }
-			shape = (shape or "") .. tostring(e.line) .. ";"
+			shape[#shape + 1] = e.line
 		end
 		Countdown()
 	end
@@ -254,16 +268,18 @@ local function Layout()
 	note:Show()
 end
 
-local function Tick(self, elapsed)
+function Tick(self, elapsed)
 	self.wait = (self.wait or 0) - elapsed
 	if self.wait > 0 then return end
 	self.wait = 0.1
 	local t = ns.PullClock()
 	if not (t and self.sections) then return end
-	self.side:SetText(Clock(t))
-	local next, now = NextThree(TimedLines(self.sections), t), nil
-	for _, e in ipairs(next) do now = (now or "") .. tostring(e.line) .. ";" end
-	if now ~= shape or not live then Layout() return end
+	local second = math.floor(t)   -- the clock shows whole seconds
+	if second ~= self.second then self.second = second; self.side:SetText(Clock(t)) end
+	local next = NextThree(self.timed, t)
+	local same = live ~= nil and #next == #shape
+	for i, e in ipairs(next) do if same and shape[i] ~= e.line then same = false end end
+	if not same then Layout(true) return end
 	for i, e in ipairs(next) do live[i].entry = e end
 	Countdown()
 end
@@ -307,11 +323,10 @@ local function MakeNote()
 		self:SetScript("OnUpdate", function()
 			local w = GetCursorPosition() / note:GetEffectiveScale() - note:GetLeft()
 			w = math.floor(math.max(160, math.min(520, w)) + 0.5)
-			if w ~= ns.db.note.w then ns.db.note.w = w; Layout() end
+			if w ~= ns.db.note.w then ns.db.note.w = w; Layout(true) end   -- the width changes how lines wrap, not what they say
 		end)
 	end)
 	note.grip:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil) end)
-	note:SetScript("OnUpdate", Tick)
 	SetPlace()
 end
 

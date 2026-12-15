@@ -239,11 +239,23 @@ end
 -------------------------------------------------------------------------------
 --  Who you are, for a boss's note
 -------------------------------------------------------------------------------
+-- Everyone you have raided with and everyone here, by lower-case name. ns.db.seen only grows (thousands of names after a
+-- while), so this is made again only when the roster is read again (ns.rosterRev), not each time a note is drawn or typed.
+local people, peopleRev
+local function People()
+	if not people or peopleRev ~= ns.rosterRev then
+		local names = {}
+		for name in pairs(ns.db.seen) do names[Low(name)] = name end
+		for name in pairs(ns.who) do names[Low(name)] = name end
+		people, peopleRev = { __index = names }, ns.rosterRev
+	end
+	return people
+end
+
 function ns.NoteMe(bossId)
 	local b = ns.byId[bossId]
-	local me = { name = Ambiguate(UnitName("player") or "", "short"), slots = {}, names = {}, enc = b and b.encounter }
-	for name in pairs(ns.db.seen) do me.names[Low(name)] = name end
-	for name in pairs(ns.who) do me.names[Low(name)] = name end
+	-- me.names is only ever looked up, never walked: what is set on it below wins over People()
+	local me = { name = Ambiguate(UnitName("player") or "", "short"), slots = {}, names = setmetatable({}, People()), enc = b and b.encounter }
 	local plan = b and ns.PlanFor(bossId)
 	local named = plan and ns.HasNames(plan)
 	for _, s in ipairs(b and ns.Slots(b) or {}) do
@@ -581,6 +593,8 @@ function ns.NoteLogin()   -- a reload in the middle of a fight keeps the clock
 end
 
 -- The timed lines still to come at t seconds, soonest first: { line, left }. A line stays 3 seconds as "now", then goes or moves to its next repeat.
+-- Asked ten times a second in a fight.
+local function Sooner(a, b) if a.left ~= b.left then return a.left < b.left end return a.i < b.i end
 function ns.ComingUp(lines, t)
 	local list = {}
 	for i, l in ipairs(lines) do
@@ -590,7 +604,7 @@ function ns.ComingUp(lines, t)
 			if t <= at + 3 then list[#list + 1] = { line = l, left = at - t, i = i } end
 		end
 	end
-	table.sort(list, function(a, b) if a.left ~= b.left then return a.left < b.left end return a.i < b.i end)
+	table.sort(list, Sooner)
 	return list
 end
 
