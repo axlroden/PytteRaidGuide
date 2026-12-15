@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.11
+
+- Loot tab: a "Boss not known yet" button lists the raid gear nobody has seen drop yet (47 items), filtered for your class and spec.
+- The Wild King gets four more drops, Onyxia gets Vis'kag the Bloodletter.
+
 ## 1.0.10
 
 - Blizzard's item update of 14 December: over 300 raid drops show their new stats and item levels in the loot lists, tooltips and tier sets.
