@@ -8,6 +8,8 @@ local MAIN_X = PAD + SIDE + 16
 local MAIN_W = W - MAIN_X - PAD
 local DIAG_W, DIAG_H = 480, 360            -- the 400x300 drawings, scaled 1.2
 local QUALITY = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
+-- Locals, not math.x: the diagram is drawn from hundreds of these per redraw, and while something is dragged, every frame.
+local abs, atan2, ceil, cos, floor, max, min, pi, rad, sin, sqrt = math.abs, math.atan2, math.ceil, math.cos, math.floor, math.max, math.min, math.pi, math.rad, math.sin, math.sqrt
 local win
 
 -------------------------------------------------------------------------------
@@ -118,19 +120,19 @@ local function Scroller(parent, w, h)
 		local range = sf:GetVerticalScrollRange()
 		bar:SetShown(range > 1)
 		if range <= 1 then return end
-		local size = math.max(24, h * h / (h + range))
+		local size = max(24, h * h / (h + range))
 		bar:SetHeight(size)
 		bar:ClearAllPoints()
 		bar:SetPoint("TOPRIGHT", sf, "TOPRIGHT", 0, -(h - size) * sf:GetVerticalScroll() / range)
 	end
 	sf:EnableMouseWheel(true)
 	sf:SetScript("OnMouseWheel", function(self, delta)
-		local v = math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - delta * 48))
+		local v = max(0, min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - delta * 48))
 		self:SetVerticalScroll(v)
 		Bar()
 	end)
 	function sf:Reset(height)
-		child:SetHeight(math.max(1, height))
+		child:SetHeight(max(1, height))
 		self:SetVerticalScroll(0)
 		C_Timer.After(0, Bar)
 	end
@@ -398,7 +400,7 @@ local function MarkerMenu(m)
 				if recent[g] then
 					table.sort(recent[g])
 					sub:CreateTitle(GROUP_LABEL[g])
-					for i = 1, math.min(20, #recent[g]) do Pick(sub, recent[g][i]) end
+					for i = 1, min(20, #recent[g]) do Pick(sub, recent[g][i]) end
 				end
 			end
 		end
@@ -421,6 +423,22 @@ end
 local shown             -- the stage as it stands now (ns.Layout)
 local pull, hot         -- what is being dragged; the piece under the mouse, which shows its grips
 local DrawPieces        -- defined below
+
+-- What shown was laid out from, so a roster change or an addon message that leaves the plan as it was redraws nothing.
+-- drawn.boss is nil while shown holds a drag in progress rather than the plan.
+local drawn = { plan = {} }
+local function Drawn(b, plan, can)
+	drawn.boss, drawn.step, drawn.can = b.id, step, can
+	wipe(drawn.plan)
+	if plan then for k, v in pairs(plan) do drawn.plan[k] = v end end
+end
+local function StillDrawn(b, plan, can)
+	if drawn.boss ~= b.id or drawn.step ~= step or drawn.can ~= can then return false end
+	plan = plan or {}
+	for k, v in pairs(plan) do if drawn.plan[k] ~= v then return false end end
+	for k in pairs(drawn.plan) do if plan[k] == nil then return false end end
+	return true
+end
 
 -- The mouse in the diagram's 400x300 coordinates.
 local function Pointer()
@@ -445,6 +463,8 @@ end
 
 local function Pulling()
 	local x, y = Pointer()
+	if x == pull.px and y == pull.py then return end   -- held still: the stage would come out the same as last frame
+	pull.px, pull.py = x, y
 	local dx, dy = x - pull.x, y - pull.y
 	if not pull.out and dx * dx + dy * dy < 9 then return end   -- a few pixels is still a click
 	local b = ns.Boss()
@@ -452,6 +472,7 @@ local function Pulling()
 	local plan = CopyTable(pull.base)
 	for k, v in pairs(pull.out) do plan[k] = v end
 	shown = ns.Layout(b, step, plan)
+	drawn.boss = nil
 	if shown.spot.b1 then Place(bossMark, shown.spot.b1[1], shown.spot.b1[2]) end
 	for _, m in ipairs(markers) do
 		local s = m:IsShown() and shown.spot[m.g .. m.n]
@@ -524,7 +545,7 @@ local PIECE = { cone = "Breath", circ = "Circle", rect = "Lane", ar = "Arrow", c
 
 local function AddMenu(x, y)
 	local b, stage = ns.Boss(), step
-	x, y = math.floor(math.max(20, math.min(380, x)) + 0.5), math.floor(math.max(20, math.min(280, y)) + 0.5)
+	x, y = floor(max(20, min(380, x)) + 0.5), floor(max(20, min(280, y)) + 0.5)
 	local function Add(value) ns.Edit(b.id, { [ns.NewDrawing(b.id, stage)] = value }) end
 	MenuUtil.CreateContextMenu(diagram, function(_, root)
 		root:CreateTitle("Add to the map")
@@ -535,7 +556,7 @@ local function AddMenu(x, y)
 		local circles, arrows = root:CreateButton("Circle"), root:CreateButton("Arrow")
 		for _, c in ipairs(INKS) do
 			circles:CreateButton(c[2], function() Add("c" .. c[1] .. "," .. x .. "," .. y .. ",30") end)
-			arrows:CreateButton(c[2], function() Add("a" .. c[1] .. "," .. x .. "," .. y .. "," .. math.min(390, x + 60) .. "," .. y) end)
+			arrows:CreateButton(c[2], function() Add("a" .. c[1] .. "," .. x .. "," .. y .. "," .. min(390, x + 60) .. "," .. y) end)
 		end
 		root:CreateButton("Words...", function() StaticPopup_Show(WORDS_POPUP, nil, nil, { boss = b.id, stage = stage, x = x, y = y }) end)
 		if shown and shown.hidden > 0 then
@@ -596,10 +617,14 @@ local function MapMouse()
 	end)
 end
 
+-- What Hover last looked at. ns.PieceAt depends on nothing else, so while the mouse rests it isn't asked again each frame.
+local hoverX, hoverY, hoverShown, hoverHot
 local function Hover()
 	local x, y = Pointer()
+	if x == hoverX and y == hoverY and shown == hoverShown and hot == hoverHot then return end
 	local f = ns.PieceAt(shown, x, y, hot)
 	local key = f and f.key
+	hoverX, hoverY, hoverShown, hoverHot = x, y, shown, key
 	if key == hot then return end
 	hot = key
 	DrawPieces()
@@ -632,6 +657,13 @@ local function MakeBossMark()
 	end)
 end
 
+-- The name under a marker. Names are drawn again on every roster change; most of them stay the same.
+local function NameOn(m, name)
+	if m.said == name then return end
+	m.said = name
+	m.name:SetText(name)
+end
+
 local function Marker(i)
 	local m = markers[i]
 	if m then return m end
@@ -662,12 +694,13 @@ local INK = { r = { 1, 0.45, 0.4 }, g = { 0.55, 0.94, 0.74 }, b = { 0.62, 0.82, 
 local TONE = { bad = { 1, 0.45, 0.4, 0.22 }, good = { 0.55, 0.94, 0.74, 0.14 }, info = { 0.81, 0.89, 1, 0.11 } }
 local SAID = { bad = { 1, 0.82, 0.8 }, good = { 0.79, 1, 0.89 }, info = { 0.9, 0.94, 1 } }
 local BOLT = { 1, 0.96, 0.66 }
-local levels, pools = nil, {}
+local levels, pools = nil, {}   -- pools[level][kind]: the textures, lines and frames each redraw takes again
 
 local function Take(level, kind, make)
-	local id = level .. kind
-	local p = pools[id]
-	if not p then p = { n = 0 }; pools[id] = p end
+	local kinds = pools[level]
+	if not kinds then kinds = {}; pools[level] = kinds end
+	local p = kinds[kind]
+	if not p then p = { n = 0 }; kinds[kind] = p end
 	p.n = p.n + 1
 	local o = p[p.n]
 	if not o then o = make(levels[level]); p[p.n] = o end
@@ -690,26 +723,27 @@ local function Stroke(level, x, y, u, v, c, w, alpha)
 	l:SetEndPoint("TOPLEFT", diagram, u * SX, -v * SY)
 end
 local function Dashes(level, x, y, u, v, c, w)
-	local len = math.sqrt((u - x) ^ 2 + (v - y) ^ 2)
+	local len = sqrt((u - x) ^ 2 + (v - y) ^ 2)
 	for d = 0, len, 12 do
-		local p, q = d / len, math.min(1, (d + 7) / len)
+		local p, q = d / len, min(1, (d + 7) / len)
 		Stroke(level, x + (u - x) * p, y + (v - y) * p, x + (u - x) * q, y + (v - y) * q, c, w)
 	end
 end
 local function Tip(level, u, v, a, c, w, size)
-	for _, t in ipairs({ 2.6, -2.6 }) do Stroke(level, u + size * math.cos(a + t), v + size * math.sin(a + t), u, v, c, w) end
+	Stroke(level, u + size * cos(a + 2.6), v + size * sin(a + 2.6), u, v, c, w)
+	Stroke(level, u + size * cos(a - 2.6), v + size * sin(a - 2.6), u, v, c, w)
 end
 local function Arc(x, y, r, from, to, c, dashed)
-	local n = math.max(12, math.min(72, math.ceil(r * (to - from) / 7)))
+	local n = max(12, min(72, ceil(r * (to - from) / 7)))
 	for i = 1, n, dashed and 2 or 1 do
 		local p, q = from + (to - from) * (i - 1) / n, from + (to - from) * i / n
-		Stroke("low", x + r * math.cos(p), y + r * math.sin(p), x + r * math.cos(q), y + r * math.sin(q), c, 2)
+		Stroke("low", x + r * cos(p), y + r * sin(p), x + r * cos(q), y + r * sin(q), c, 2)
 	end
 end
 local function Words(x, y, text, c, point)   -- y is the line the words stand on
 	if not text or text == "" then return end
 	local t = Take("high", "words", MakeWords)
-	t:SetPoint(point or "CENTER", diagram, "TOPLEFT", x * SX, -(math.max(13, math.min(294, y)) - 4) * SY)
+	t:SetPoint(point or "CENTER", diagram, "TOPLEFT", x * SX, -(max(13, min(294, y)) - 4) * SY)
 	t:SetText(text)
 	if c then t:SetTextColor(c[1], c[2], c[3]) else t:SetTextColor(Color("fg")) end
 end
@@ -725,19 +759,19 @@ local function Icon(level, x, y, size, file)
 	t:SetTexture(file)
 	t:SetPoint("CENTER", diagram, "TOPLEFT", x * SX, -y * SY)
 end
-local function Between(lo, v, hi) return math.max(lo, math.min(hi, v)) end
+local function Between(lo, v, hi) return max(lo, min(hi, v)) end
 
 local DRAW = {
 	circ = function(f, p, c, said)
 		local x, y, r = p[1], p[2], f.z[1]
 		Circle(x, y, r, c, c[4])
-		Arc(x, y, r, 0, 2 * math.pi, c, f.c ~= "bad")
+		Arc(x, y, r, 0, 2 * pi, c, f.c ~= "bad")
 		local b1 = shown.spot.b1
-		if b1 and r < 50 and math.abs(b1[1] - x) < 1 and math.abs(b1[2] - y) < 1 then Words(x - r - 5, y + 4, f.s, said, "RIGHT")   -- beside the boss, clear of the tank
+		if b1 and r < 50 and abs(b1[1] - x) < 1 and abs(b1[2] - y) < 1 then Words(x - r - 5, y + 4, f.s, said, "RIGHT")   -- beside the boss, clear of the tank
 		else Words(Between(48, x, 350), (y - r - 5 < 12) and (y + r + 13) or (y - r - 5), f.s, said) end
 	end,
 	cone = function(f, p, c, said)
-		local x, y, r, a, half = p[1], p[2], f.z[1], math.rad(f.z[2]), math.rad(f.w / 2)
+		local x, y, r, a, half = p[1], p[2], f.z[1], rad(f.z[2]), rad(f.w / 2)
 		local t = Take("low", "cone" .. f.w, MakeTexture)
 		t:SetTexture(MEDIA .. "cones\\" .. f.w .. ".png")
 		t:SetVertexColor(c[1], c[2], c[3], c[4])
@@ -745,24 +779,25 @@ local DRAW = {
 		t:SetPoint("CENTER", diagram, "TOPLEFT", x * SX, -y * SY)
 		t:SetRotation(-a)
 		Arc(x, y, r, a - half, a + half, c, f.c ~= "bad")
-		for _, e in ipairs({ a - half, a + half }) do Stroke("low", x, y, x + r * math.cos(e), y + r * math.sin(e), c, 2) end
-		Words(Between(55, x + r * 0.78 * math.cos(a), 345), math.max(14, y + r * 0.78 * math.sin(a)), f.s, said)
+		Stroke("low", x, y, x + r * cos(a - half), y + r * sin(a - half), c, 2)
+		Stroke("low", x, y, x + r * cos(a + half), y + r * sin(a + half), c, 2)
+		Words(Between(55, x + r * 0.78 * cos(a), 345), max(14, y + r * 0.78 * sin(a)), f.s, said)
 	end,
 	rect = function(f, p, c, said)
 		local x, y, u, v, w = p[1], p[2], p[3], p[4], f.z[1]
 		Stroke("low", x, y, u, v, c, w * SX, c[4])
-		local a = math.atan2(v - y, u - x)
-		local nx, ny = -math.sin(a) * w / 2, math.cos(a) * w / 2
+		local a = atan2(v - y, u - x)
+		local nx, ny = -sin(a) * w / 2, cos(a) * w / 2
 		Stroke("low", x + nx, y + ny, u + nx, v + ny, c, 2)
 		Stroke("low", x - nx, y - ny, u - nx, v - ny, c, 2)
 		Stroke("low", x + nx, y + ny, x - nx, y - ny, c, 2)
 		Stroke("low", u + nx, v + ny, u - nx, v - ny, c, 2)
-		local at = f.up and math.sqrt((u - x) ^ 2 + (v - y) ^ 2) > 100 and 0.82 or 0.5
+		local at = f.up and sqrt((u - x) ^ 2 + (v - y) ^ 2) > 100 and 0.82 or 0.5
 		Words(x + (u - x) * at, y + (v - y) * at + 4, f.s, said)
 	end,
 	ar = function(_, p, c)
 		Dashes("mid", p[1], p[2], p[3], p[4], c, 3)
-		Tip("mid", p[3], p[4], math.atan2(p[4] - p[2], p[3] - p[1]), c, 3.5, 9)
+		Tip("mid", p[3], p[4], atan2(p[4] - p[2], p[3] - p[1]), c, 3.5, 9)
 	end,
 	curve = function(f, p, c)
 		local x, y = p[1], p[2]
@@ -771,7 +806,7 @@ local DRAW = {
 			if i % 3 ~= 0 then Stroke("mid", x, y, u, v, c, 3) end
 			x, y = u, v
 		end
-		Tip("mid", p[3], p[4], math.atan2(p[4] - f.q[2], p[3] - f.q[1]), c, 3.5, 9)
+		Tip("mid", p[3], p[4], atan2(p[4] - f.q[2], p[3] - f.q[1]), c, 3.5, 9)
 	end,
 	bolt = function(_, p) for j = 1, #p - 2, 2 do Dashes("mid", p[j], p[j + 1], p[j + 2], p[j + 3], BOLT, 3) end end,
 	add = function(f, p)
@@ -791,16 +826,18 @@ local DRAW = {
 	mark = function(f, p) Icon("high", p[1], p[2], 30, "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. (tonumber(f.kc:sub(2, 2)) or 8)) end,
 	ring = function(f, p, c)
 		Circle(p[1], p[2], f.z[1], c, 0.22)
-		Arc(p[1], p[2], f.z[1], 0, 2 * math.pi, c)
+		Arc(p[1], p[2], f.z[1], 0, 2 * pi, c)
 		local ypu = ns.Boss().ypu
-		if ypu then Words(p[1], p[2] + 4, math.floor(f.z[1] * ypu + 0.5) .. " yd") end
+		if ypu then Words(p[1], p[2] + 4, floor(f.z[1] * ypu + 0.5) .. " yd") end
 	end,
 	arrow = function(_, p, c)
 		Stroke("high", p[1], p[2], p[3], p[4], c, 4)
-		Tip("high", p[3], p[4], math.atan2(p[4] - p[2], p[3] - p[1]), c, 4, 10)
+		Tip("high", p[3], p[4], atan2(p[4] - p[2], p[3] - p[1]), c, 4, 10)
 	end,
 	word = function(f, p) Words(p[1], p[2], f.s) end,
 }
+
+local GRIP = { { "grip13", 13, 0.02, 0.09, 0.1, 1 }, { "grip9", 9, 1, 1, 1, 2 } }   -- kind, size, colour, level: a dark ring, a white dot on it
 
 function DrawPieces()
 	if not levels then
@@ -815,7 +852,7 @@ function DrawPieces()
 			levels[name] = f
 		end
 	end
-	for _, p in pairs(pools) do p.n = 0 end
+	for _, kinds in pairs(pools) do for _, p in pairs(kinds) do p.n = 0 end end
 	bossMark:SetMark(shown.bossMark)
 	local can = ns.CanPlan()
 	for _, f in ipairs(shown.list) do
@@ -823,18 +860,18 @@ function DrawPieces()
 			DRAW[f.k](f, f.p, f.kc and (INK[f.kc:sub(2, 2)] or INK.r) or TONE[f.c] or TONE.info, SAID[f.c])
 			if can and f.key == hot then
 				for _, g in ipairs(ns.Grips(f)) do
-					for _, dot in ipairs({ { 13, 0.02, 0.09, 0.1 }, { 9, 1, 1, 1 } }) do
-						local d = Take("high", "grip" .. dot[1], MakeDisc)
-						d:SetFrameLevel(levels.high:GetFrameLevel() + (dot[1] == 13 and 1 or 2))
-						d:SetSize(dot[1], dot[1])
+					for _, dot in ipairs(GRIP) do
+						local d = Take("high", dot[1], MakeDisc)
+						d:SetFrameLevel(levels.high:GetFrameLevel() + dot[6])
+						d:SetSize(dot[2], dot[2])
 						d:SetPoint("CENTER", diagram, "TOPLEFT", g[2] * SX, -g[3] * SY)
-						d.fill:SetColorTexture(dot[2], dot[3], dot[4], 1)
+						d.fill:SetColorTexture(dot[3], dot[4], dot[5], 1)
 					end
 				end
 			end
 		end
 	end
-	for _, p in pairs(pools) do for i = p.n + 1, #p do p[i]:Hide() end end
+	for _, kinds in pairs(pools) do for _, p in pairs(kinds) do for i = p.n + 1, #p do p[i]:Hide() end end end
 end
 
 -- Shows stage i of the boss; markers slide to their new spots.
@@ -846,7 +883,9 @@ local function ShowStage(i, instant)
 	arenaTex:SetTexture(MEDIA .. "arenas\\" .. b.id .. ".png")
 	caption:SetText(sc.c)
 	for j, btn in ipairs(stageButtons) do btn:Mark(j == step) end
-	shown = ns.Layout(b, step, ns.PlanFor(b.id))
+	local plan = ns.PlanFor(b.id)
+	shown = ns.Layout(b, step, plan)
+	Drawn(b, plan, ns.CanPlan())
 	local size = MarkerSize(b.raid)
 	local moves = {}
 	bossMark:SetShown(sc.b ~= nil)
@@ -861,7 +900,7 @@ local function ShowStage(i, instant)
 		m:SetSize(size, size)
 		m.tex:SetTexture(MEDIA .. "role_" .. t[1] .. ".png")
 		m.g, m.n = t[1], t[2]
-		m.name:SetText(ns.NameFor(t[1], t[2]) or "")
+		NameOn(m, ns.NameFor(t[1], t[2]) or "")
 		local s = shown.spot[t[1] .. t[2]]
 		if instant or not m:IsShown() or not m.x then Place(m, s[1], s[2]) else moves[#moves + 1] = { m, m.x, m.y, s[1], s[2] } end
 		m:Show()
@@ -872,15 +911,21 @@ local function ShowStage(i, instant)
 end
 
 -- Slide markers to where the plan has them now (after the leader moves one, or a plan arrives).
-local function ApplySpots()
+-- instant: the plan changed while the window was closed; when it opens, everything just stands where it should.
+local function ApplySpots(instant)
 	if pull then return end   -- not under your hands; it catches up when you let go
-	FinishSlide()             -- or the boss would stop halfway
 	local b, moves = ns.Boss(), {}
-	if win.boss ~= b.id then return end   -- the stage is about to change anyway
-	shown = ns.Layout(b, step, ns.PlanFor(b.id))
+	if win.boss ~= b.id then FinishSlide() return end   -- the stage is about to change anyway
+	local plan, can = ns.PlanFor(b.id), ns.CanPlan()
+	if not instant and StillDrawn(b, plan, can) then return end   -- nothing moved: a slide under way goes on
+	FinishSlide()             -- or the boss would stop halfway
+	shown = ns.Layout(b, step, plan)
+	Drawn(b, plan, can)
 	local function Check(m)
 		local s = m:IsShown() and shown.spot[m.g .. m.n]
-		if s and (s[1] ~= m.x or s[2] ~= m.y) then moves[#moves + 1] = { m, m.x, m.y, s[1], s[2] } end
+		if s and (s[1] ~= m.x or s[2] ~= m.y) then
+			if instant then Place(m, s[1], s[2]) else moves[#moves + 1] = { m, m.x, m.y, s[1], s[2] } end
+		end
 	end
 	Check(bossMark)
 	for _, m in ipairs(markers) do Check(m) end
@@ -889,14 +934,16 @@ local function ApplySpots()
 end
 
 local planText, planButtons = nil, {}
+local namesDue, namesStale
 
 -- Marker names, and the line under the diagram that says whose plan it is.
-function ns.RefreshNames()
-	if ns.NotesChanged then ns.NotesChanged() end   -- a note shows the plan's names
+local function DrawNames()
+	if not (win and win:IsShown()) then namesStale = true return end   -- ns.Refresh draws them when the window opens
 	for _, m in ipairs(markers) do
-		if m:IsShown() and m.g then m.name:SetText(ns.NameFor(m.g, m.n) or "") end
+		if m:IsShown() and m.g then NameOn(m, ns.NameFor(m.g, m.n) or "") end
 	end
-	if diagram then ApplySpots(); diagram:EnableMouse(ns.CanPlan()) end
+	if diagram then ApplySpots(namesStale); diagram:EnableMouse(ns.CanPlan()) end
+	namesStale = nil
 	if not planText then return end
 	local b = ns.Boss()
 	local plan, from = ns.PlanFor(b.id)
@@ -919,6 +966,14 @@ function ns.RefreshNames()
 	end
 	planText:SetText(t)
 	for _, btn in ipairs(planButtons) do btn:SetShown(can and (not btn.grouped or grouped)) end
+end
+
+-- Roster events, addon messages and plan edits come in bursts, dozens a second while a raid forms: one redraw, on the next frame.
+function ns.RefreshNames()
+	if ns.NotesChanged then ns.NotesChanged() end   -- a note shows the plan's names
+	if namesDue then return end
+	namesDue = true
+	C_Timer.After(0, function() namesDue = nil; DrawNames() end)
 end
 
 local function Line(head, body, hex)
@@ -968,13 +1023,13 @@ local function FillLoot(b)
 		local row = rows["loot" .. n]
 		if not row then row = ItemRow(child); rows["loot" .. n] = row; rows[#rows + 1] = row end
 		row:ClearAllPoints()
-		row:SetPoint("TOPLEFT", ((n - 1) % 2) * 384, -math.floor((n - 1) / 2) * 46)
+		row:SetPoint("TOPLEFT", ((n - 1) % 2) * 384, -floor((n - 1) / 2) * 46)
 		FillRow(row, d[1], unknown and "" or d[2] > 0 and (d[2] .. "%") or "-")
 	end
 	lootScroll.empty:SetShown(n == 0)
 	lootScroll.empty:SetText(#source == 0 and (unknown and "Every item has a known boss now." or ("No loot seen yet: nobody has killed " .. b.name .. "."))
 		or "Nothing here for your class and spec. Pick All classes to see everything.")
-	lootScroll:Reset(math.ceil(n / 2) * 46 + 10)
+	lootScroll:Reset(ceil(n / 2) * 46 + 10)
 end
 
 local function FillTier()
@@ -992,7 +1047,7 @@ local function FillTier()
 		local row = rows["tier" .. i]
 		if not row then row = ItemRow(child); rows["tier" .. i] = row; rows[#rows + 1] = row end
 		row:ClearAllPoints()
-		row:SetPoint("TOPLEFT", ((i - 1) % 2) * 384, -34 - math.floor((i - 1) / 2) * 46)
+		row:SetPoint("TOPLEFT", ((i - 1) % 2) * 384, -34 - floor((i - 1) / 2) * 46)
 		FillRow(row, id)
 	end
 	local group
@@ -1054,7 +1109,7 @@ function ns.Refresh()
 	for i, btn in ipairs(stageButtons) do
 		local sc = b.scenes[i]
 		btn:SetShown(sc ~= nil)
-		if sc then btn.text:SetText(sc.n); btn:SetWidth(math.max(60, btn.text:GetStringWidth() + 20)) end
+		if sc then btn.text:SetText(sc.n); btn:SetWidth(max(60, btn.text:GetStringWidth() + 20)) end
 	end
 	local x = 0
 	for i, btn in ipairs(stageButtons) do
@@ -1062,7 +1117,8 @@ function ns.Refresh()
 	end
 	if win.boss ~= b.id then win.boss = b.id; kind = "All"; unknown = false; ShowStage(1, true) end
 	FillGuide(b)
-	ns.RefreshNames()
+	if ns.NotesChanged then ns.NotesChanged() end
+	DrawNames()
 	FillLoot(b)
 	FillTier()
 	ShowTab(ns.db.tab or "fight")
@@ -1173,7 +1229,7 @@ local function Build()
 		if pull then Pulling() elseif self.over and shown and ns.CanPlan() then Hover() end
 		if anim then
 			anim.t = anim.t + elapsed / 0.7
-			local p = math.min(1, anim.t)
+			local p = min(1, anim.t)
 			local e = p < 0.5 and 2 * p * p or 1 - (-2 * p + 2) ^ 2 / 2
 			for _, mv in ipairs(anim.moves) do
 				Place(mv[1], mv[2] + (mv[4] - mv[2]) * e, mv[3] + (mv[5] - mv[3]) * e)
@@ -1336,7 +1392,7 @@ function ns.ShowText()
 		box:SetScript("OnEscapePressed", function() f:Hide() end)
 		scroll:SetScrollChild(box)
 		scroll:EnableMouseWheel(true)
-		scroll:SetScript("OnMouseWheel", function(self, d) self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - d * 30))) end)
+		scroll:SetScript("OnMouseWheel", function(self, d) self:SetVerticalScroll(max(0, min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - d * 30))) end)
 		well:EnableMouse(true)
 		well:SetScript("OnMouseDown", function() box:SetFocus() end)
 		f.box = box
@@ -1363,8 +1419,7 @@ end
 
 function ns.Show()
 	if not win then Build() end
-	win:Show()
-	ns.Refresh()
+	if win:IsShown() then ns.Refresh() else win:Show() end   -- showing it refreshes it (OnShow): once is enough
 end
 
 function ns.Toggle()
