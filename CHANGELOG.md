@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Gear check: a popup in the middle of the screen when gear in your bags gets a bonus where you stand (Snowy, Haunted, Forest...) or against the boss you target or stand near (Undead, Beast...). Click an item to put it on, or Swap all; once you leave, it offers to put back what you wore. Never in a fight. `/prg gear` or the Options page turns it off. Reads item tooltips, so it needs an English client.
+- Real guides for Del'lynar Songwood, Ravus and Darlissa and Sonya Darkhallow; Elder Minderel's room is turned around with the pools at the bottom.
+
 ## 1.0.11
 
 - Loot tab: a "Boss not known yet" button lists the raid gear nobody has seen drop yet (47 items), filtered for your class and spec.

@@ -4,6 +4,7 @@ local ADDON, ns = ...
 ns.SITE = "raids.axlrod.dk"
 
 local DEFAULTS = { raid = "hyjal", boss = "bandalar", tab = "fight", spec = false, names = true, minimap = { hide = false },
+	gear = true, gearSwaps = {},   -- the biome and creature-type gear check (Gear.lua), and what it swapped out
 	plans = {}, planVer = {}, received = {}, seen = {},
 	-- raid notes: what you wrote, what the group sees, assistants' notes for the leader, unsaved text, your private notes
 	notes = {}, notesIn = {}, offers = {}, draft = {}, mine = {},
@@ -195,6 +196,7 @@ SlashCmdList.PYTTERAIDGUIDE = function(msg)
 	if msg == "import" or msg == "export" then ns.Show(); ns.ShowText() return end
 	if msg == "note" or msg == "note lock" then ns.NoteCommand(msg == "note lock") return end
 	if msg == "post" then ns.Post(ns.Boss()) return end
+	if msg == "gear" then ns.SetGearCheck(not ns.db.gear) return end
 	for _, b in ipairs(ns.BOSSES) do
 		if b.id == msg or b.name:lower():find(msg, 1, true) then
 			ns.Select(b.id)
@@ -202,5 +204,5 @@ SlashCmdList.PYTTERAIDGUIDE = function(msg)
 			return
 		end
 	end
-	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg map shows the raid from above, /prg post sends its plan to the group, /prg import loads or copies raid plans, /prg note shows or hides the raid note.")
+	ns.Print("/prg opens the guide, /prg <boss> opens a boss, /prg map shows the raid from above, /prg post sends its plan to the group, /prg import loads or copies raid plans, /prg note shows or hides the raid note, /prg gear turns the biome and boss gear check on or off.")
 end
