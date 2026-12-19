@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.12
 
+- New guide: Umbrinoth, the hidden ninth boss of Barrow Deeps, with diagrams, timings and loot.
 - Gear check: a popup in the middle of the screen when gear in your bags gets a bonus where you stand (Snowy, Haunted, Forest...) or against the boss you target or stand near (Undead, Beast...). Click an item to put it on, or Swap all; once you leave, it offers to put back what you wore. Never in a fight. `/prg gear` or the Options page turns it off. Reads item tooltips, so it needs an English client.
 - Real guides for Del'lynar Songwood, Ravus and Darlissa and Sonya Darkhallow; Elder Minderel's room is turned around with the pools at the bottom.
+- Blizzard's 17 December nerfs are in the guides: Nythus's brambles can't be stunned, the Well of Sorrow enrage is at 5:00, and Anara's marks hit three players each.
+- Ravus and Darlissa have a loot list with the tier glove tokens, Undying Leaf shows on three Hyjal bosses, and drop chances are refreshed.
 
 ## 1.0.11
 
