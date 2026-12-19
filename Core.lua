@@ -63,6 +63,8 @@ end
 local MELEE = { WARRIOR = true, ROGUE = true, PALADIN = true }
 local roster = { t = {}, h = {}, m = {}, r = {} }
 ns.who = {}   -- everyone in the group: short name -> { class, group, g }
+ns.rosterRev = 0   -- goes up each time ns.who and ns.db.seen are read again, for what is worked out from them
+local spare = {}   -- ns.who's entries from the last read, used again: the roster is read often in a raid
 
 local function Add(unit, group)
 	if not UnitExists(unit) then return end
@@ -72,13 +74,20 @@ local function Add(unit, group)
 	local list = roster[g]
 	name = Ambiguate(name, "short")
 	list[#list + 1] = name
-	ns.who[name] = { class = class, group = group or 1, g = g }
-	if IsInGroup() then ns.db.seen[name] = { g = g, t = time(), class = class } end   -- for planning before people join
+	local w = tremove(spare) or {}
+	w.class, w.group, w.g = class, group or 1, g
+	ns.who[name] = w
+	if IsInGroup() then   -- for planning before people join
+		local s = ns.db.seen[name]
+		if s then s.g, s.t, s.class = g, time(), class else ns.db.seen[name] = { g = g, t = time(), class = class } end
+	end
 end
 
 function ns.UpdateRoster()
 	for _, list in pairs(roster) do wipe(list) end
+	for _, w in pairs(ns.who) do spare[#spare + 1] = w end
 	wipe(ns.who)
+	ns.rosterRev = ns.rosterRev + 1
 	if IsInRaid() then
 		for i = 1, GetNumGroupMembers() do
 			local group = select(3, GetRaidRosterInfo(i))
@@ -142,6 +151,14 @@ end
 -------------------------------------------------------------------------------
 --  Events
 -------------------------------------------------------------------------------
+-- GROUP_ROSTER_UPDATE comes in bursts while a raid forms, several in one frame: the roster is read once, on the next frame.
+local rosterDue
+local function RosterSoon()
+	if rosterDue then return end
+	rosterDue = true
+	C_Timer.After(0, function() rosterDue = nil; ns.UpdateRoster() end)
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, event, ...)
@@ -181,7 +198,7 @@ events:SetScript("OnEvent", function(self, event, ...)
 		local raid = not issecret(zone) and INSTANCE_RAID[zone]
 		if raid and ns.Boss().raid ~= raid then ns.Select(ns.BossesOf(raid)[1].id) end
 	else
-		ns.UpdateRoster()
+		RosterSoon()
 	end
 end)
 
