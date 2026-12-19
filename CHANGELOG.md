@@ -7,6 +7,7 @@
 - Real guides for Del'lynar Songwood, Ravus and Darlissa and Sonya Darkhallow; Elder Minderel's room is turned around with the pools at the bottom.
 - Blizzard's 17 December nerfs are in the guides: Nythus's brambles can't be stunned, the Well of Sorrow enrage is at 5:00, and Anara's marks hit three players each.
 - Ravus and Darlissa have a loot list with the tier glove tokens, Undying Leaf shows on three Hyjal bosses, and drop chances are refreshed.
+- Less work for the game while a raid forms, with the boss map open and while the raid note counts down in a fight.
 
 ## 1.0.11
 
