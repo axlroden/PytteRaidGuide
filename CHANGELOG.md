@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.13
+
+- Nearly every guide is corrected and its timers retaken from kill logs after the 17 December nerfs, and the starting raid notes follow them. Several bosses no longer need a tank swap.
+- Umbrinoth: run 15 yards away the moment he dies, his body bursts 4 seconds later.
+- Sonya Darkhallow: Blessing of Protection stops the bleed from Fan of Knives. Khalith: cure the poison before you heal.
+- Tank and healer counts are taken again from the fastest kills, which use fewer of both.
+- Tier sets: where the glove and leg tokens drop and how to turn them in.
+- Much longer loot lists for The Wild King and Umbrinoth, and refreshed drop chances.
+
 ## 1.0.12
 
 - New guide: Umbrinoth, the hidden ninth boss of Barrow Deeps, with diagrams, timings and loot.
